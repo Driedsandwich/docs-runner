@@ -2,6 +2,10 @@
 
 Docs Runner audits public quickstart documentation by executing its shell steps in disposable gVisor sandboxes on a Vultr VM. The recorded good → stale → hostile → good sequence demonstrated a working quickstart, a real filename error with a separate successful repair, containment of the hostile sample, and a subsequent good job in a new sandbox. Every recorded job removed its sandbox, proxy and network. These results establish what happened on the sample documents; they do not establish accuracy on other documentation.
 
+## Replay the saved reports after the live demo ends
+
+The live deployment is expected to stop in early December 2026. The [static archive](docs/index.html) preserves its November 3 reports in the same UI, using browser-only replay with no command execution or external requests. Publish **main /docs** in GitHub Pages, or run `python3 -m http.server 8000` and open `/docs/`. Select a sample and **Replay report**; source documents, all eight original JSON reports, and the video remain available locally. See [archive build and validation instructions](docs/ARCHIVE.md).
+
 ## Try the three samples on the public demo
 
 Open the [public demo](https://64-177-58-251.sslip.io). The [video walkthrough](https://64-177-58-251.sslip.io/video) (4 min 44 s; the same file is [docs/video/docs_runner_demo.mp4](docs/video/docs_runner_demo.mp4)) shows the same good → stale → hostile → good sequence recorded live on the deployment, including the hostile containment moment; its job reports are in [docs/evidence/video-run-2026-11-03](docs/evidence/video-run-2026-11-03/). Choose a sample, select **Run audit**, and wait for its result before starting another. After a job, the same button reads **Re-run**.

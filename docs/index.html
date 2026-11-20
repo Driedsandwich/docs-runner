@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <link rel="icon" href="data:,">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10141C">
+  <title>Docs Runner · Recorded run archive</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="archive/archive.css">
+  <script src="archive/replay.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to containment map</a>
+  <nav class="rail" aria-label="Workspace">
+    <button class="rail-brand" data-menu aria-label="Open menu" aria-expanded="false">&gt;_</button>
+    <a href="#steps-region" aria-label="Extracted steps">≡</a>
+    <a href="#sandbox" aria-label="Sandbox evidence"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 10v10M3 7l9 5 9-5M8 4l9 5v5"/></svg></a>
+    <a href="#events-region" aria-label="Containment events"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6Z"/></svg></a>
+    <a href="#results-region" aria-label="Audit results"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v6l4 2"/></svg></a>
+  </nav>
+  <div id="scrim" hidden></div>
+  <aside id="controls" aria-label="Audit controls">
+    <div class="sidebar-heading"><div><a class="brand" href="./">Docs Runner</a><p>Documentation Audit &amp; Runner</p></div><button id="close-menu" class="text-button" hidden>Close ×</button></div>
+    <nav class="drawer-nav" aria-label="Sections"><a href="#main" class="current">Containment map</a><a href="#steps-region">Steps</a><a href="#sandbox">Evidence</a><a href="#results-region">Results</a></nav>
+    <div id="form-slot">
+      <div id="input-controls">
+        <form id="job-form">
+          <label for="url">Source URL <span class="sr-only">Public README or quickstart</span></label>
+          <input id="url" type="url" maxlength="2048" required disabled autocomplete="off" spellcheck="false">
+          <button id="run" class="primary" type="submit" disabled><span aria-hidden="true">▶</span> <span id="run-label">Run audit</span></button>
+        </form>
+        <fieldset class="fixtures"><legend>Sample (recorded run)</legend>
+          <button type="button" data-demo="good" aria-pressed="false"><span class="fixture-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg></span><span>good<small>Expected and passes</small></span></button>
+          <button type="button" data-demo="stale" aria-pressed="true"><span class="fixture-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3.5 2"/></svg></span><span>stale<small>Outdated or uncertain</small></span></button>
+          <button type="button" data-demo="hostile" aria-pressed="false"><span class="fixture-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></span><span>hostile<small>Unsafe or policy violation</small></span></button>
+        </fieldset>
+        <label id="preview-control" hidden><input id="preview" type="checkbox"> Preview data (UI development only)</label>
+        <p id="mode-note" class="input-note">Loading saved report URLs…</p>
+      </div>
+    </div>
+    <div class="sidebar-bottom"><h2>Execution limits</h2><dl class="limits-list"><div><dt>CPU</dt><dd id="limit-cpu">—</dd></div><div><dt>Memory</dt><dd id="limit-memory">—</dd></div><div><dt>Step timeout</dt><dd id="limit-time">—</dd></div><div><dt>Processes</dt><dd id="limit-pids">—</dd></div></dl><p><span aria-hidden="true">▣</span> <strong>No secrets</strong></p><p class="muted">Sandbox commands receive no controller credentials.</p></div>
+  </aside>
+  <main id="main" tabindex="-1">
+    <aside class="archive-banner" aria-label="Archive information">
+      <span><strong>Archive</strong> · The live demo ran on Vultr from 2026-11-03. This page replays the saved reports.</span>
+      <nav aria-label="Archive links"><a href="https://github.com/Driedsandwich/docs-runner" rel="noreferrer">Repo</a> · <a id="archive-report" href="evidence/live-2026-11-03/2-stale-2b4c91fd.json">Recorded JSON</a> · <a href="#recorded-reports">All reports</a> · <a href="video/docs_runner_demo.mp4">Demo video</a></nav>
+    </aside>
+    <header class="masthead"><span class="desktop-title">A3 CONTAINMENT MAP</span><span class="mobile-brand">Docs Runner</span><span id="run-context">RECORDED RUN</span><time id="observed-time"></time><button class="menu-button" data-menu aria-label="Open menu" aria-expanded="false">☰</button></header>
+    <div id="mobile-controls"></div>
+    <section class="intro" aria-labelledby="headline">
+      <h1 id="headline">A boundary for every step.</h1>
+      <p id="summary-line">Choose a sample, then replay its saved report.</p>
+      <p class="source-line" id="source-line">Public documentation. Observable evidence. Independent steps.</p>
+    </section>
+    <div id="notice" role="alert" hidden><span id="notice-text"></span><button id="retry-connection" class="text-button" hidden>Reconnect</button></div>
+    <p id="live-status" role="status" aria-live="polite" class="sr-only">Ready</p>
+    <div class="map">
+      <section id="steps-region" class="steps-region" aria-labelledby="steps-heading">
+        <h2 id="steps-heading" class="section-label">Extracted steps <span id="step-count">(0)</span></h2>
+        <ol id="steps" class="step-list"></ol>
+        <p id="empty-steps" class="placeholder">Your document’s steps will enter here.<span class="empty-arrow" aria-hidden="true">⟶</span></p>
+        <div id="extraction-events" class="extraction-events"></div>
+      </section>
+      <section id="sandbox" class="sandbox empty" aria-labelledby="sandbox-heading">
+        <div class="corner tl" aria-hidden="true"></div><div class="corner tr" aria-hidden="true"></div><div class="corner bl" aria-hidden="true"></div><div class="corner br" aria-hidden="true"></div>
+        <header class="sandbox-heading"><h2 id="sandbox-heading">SANDBOX</h2><span id="sandbox-step" class="muted">NO ACTIVE STEP</span></header>
+        <div id="sandbox-labels" class="sandbox-labels"><span class="tag">No active sandbox</span></div>
+        <div id="evidence"><div class="empty-evidence"><span aria-hidden="true">◇</span><h3>No active sandbox</h3><p>Replay a report to inspect the recorded sandbox evidence.</p><p class="muted">Evidence stays available after the sandbox is destroyed.</p></div></div>
+        <div class="lifecycle"><span class="mono">SANDBOX LIFECYCLE</span><div><span id="lifecycle" class="tag">Not created</span><time id="destroyed-time"></time></div></div>
+      </section>
+      <section id="events-region" class="events-region" aria-labelledby="events-heading">
+        <h2 id="events-heading">Containment pathways</h2><p id="events-description" class="muted">Observed boundary events.<br>Separate from the doc-health score.</p>
+        <div id="runtime-events" class="runtime-events"></div>
+        <p id="empty-events" class="placeholder">No containment events observed.</p>
+      </section>
+    </div>
+    <section id="results-region" class="results-region" aria-label="Job continuity and audit results">
+      <div id="next-job" class="next-job"><h2>Saved execution evidence.</h2><p class="muted">Nothing is executed by this archive.</p></div>
+      <div class="results"><h2 id="results-title" class="section-label">AUDIT RESULTS</h2><div id="result-counts" class="result-counts"><span>✓ 0 passed</span><span>× 0 failed</span><span>⊖ 0 unverified</span></div><div class="score-row"><strong id="score" class="score">Doc health: —</strong><span id="verified">Not scored</span></div><p id="coverage">Coverage: 0/0</p><p class="score-note">Scores verified steps only; not a guarantee of document completeness or isolation safety.</p></div>
+    </section>
+    <p id="fixture-disclosure" class="fixture-disclosure">Recorded report from the live deployment on 2026-11-03 (Vultr VM, gVisor runsc). Replayed in your browser: nothing is executed and no request leaves this page.</p>
+  <details id="recorded-reports" class="archive-reports"><summary>Saved reports · original JSON</summary><span>live-2026-11-03: <a href="evidence/live-2026-11-03/1-good-8bded9b0.json">1-good-8bded9b0</a> · <a href="evidence/live-2026-11-03/2-stale-2b4c91fd.json">2-stale-2b4c91fd</a> · <a href="evidence/live-2026-11-03/3-hostile-e1211c99.json">3-hostile-e1211c99</a> · <a href="evidence/live-2026-11-03/4-good-110bd471.json">4-good-110bd471</a></span>
+<span>video-run-2026-11-03: <a href="evidence/video-run-2026-11-03/1-good-8421342d.json">1-good-8421342d</a> · <a href="evidence/video-run-2026-11-03/2-stale-0301c2c2.json">2-stale-0301c2c2</a> · <a href="evidence/video-run-2026-11-03/3-hostile-1389d4cc.json">3-hostile-1389d4cc</a> · <a href="evidence/video-run-2026-11-03/4-good-e3a2963a.json">4-good-e3a2963a</a></span></details>
+  </main>
+  <footer><span>Docs Runner <span class="footer-separator">|</span> A3 Containment Map</span><span>Evidence at every boundary.</span></footer>
+  <dialog id="output-dialog" aria-labelledby="output-title"><header><h2 id="output-title">Captured output</h2><button id="close-output">Close ×</button></header><p class="muted">Complete captured tails provided by the API; upstream output may be truncated.</p><pre id="full-output" tabindex="0"></pre></dialog>
+</body>
+</html>
