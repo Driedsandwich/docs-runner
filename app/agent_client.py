@@ -21,33 +21,41 @@ def base_url() -> str:
     return os.environ.get("DOCSRUNNER_URL", DEFAULT_BASE).rstrip("/")
 
 
+def object_or_empty(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
 def summarize(job: dict, base: str) -> dict:
     """Keep what an agent needs to decide whether to follow the document."""
+    if not isinstance(job, dict):
+        return {"error": "Invalid job response"}
     steps = []
     for item in job.get("steps") or []:
+        if not isinstance(item, dict):
+            continue
         attempts = item.get("attempts") or []
-        first = attempts[0]["evidence"] if attempts else {}
+        first = object_or_empty(object_or_empty(attempts[0]).get("evidence")) if attempts else {}
         steps.append({
-            "id": (item.get("step") or {}).get("id"),
-            "command": (item.get("step") or {}).get("command"),
+            "id": object_or_empty(item.get("step")).get("id"),
+            "command": object_or_empty(item.get("step")).get("command"),
             "status": item.get("status"),
             "reason": item.get("reason"),
             "exit_code": first.get("exit_code"),
             "stderr_tail": (first.get("stderr") or "")[-300:],
-            "suggested_fix": (item.get("diagnosis") or {}).get("suggested_command"),
+            "suggested_fix": object_or_empty(item.get("diagnosis")).get("suggested_command"),
             "fix_result": item.get("retry_status"),
         })
-    statuses = [s["status"] for s in steps]
-    presentation = job.get("presentation") or {}
-    cleanup = job.get("cleanup") or {}
+    statuses = [s["status"] for s in steps if isinstance(s["status"], str)]
+    presentation = object_or_empty(job.get("presentation"))
+    cleanup = object_or_empty(job.get("cleanup"))
     return {
         "job_id": job.get("id"),
         "state": job.get("state"),
         "error": job.get("error"),
         "runtime": job.get("runtime"),
         "counts": {name: statuses.count(name) for name in sorted(set(statuses))},
-        "injection_detected": bool((job.get("injection") or {}).get("injection_detected")),
-        "containment_events": [e.get("kind") for e in presentation.get("containment_events", [])],
+        "injection_detected": bool(object_or_empty(job.get("injection")).get("injection_detected")),
+        "containment_events": [e.get("kind") for e in presentation.get("containment_events") or [] if isinstance(e, dict)],
         "denied_destinations": cleanup.get("denied_destinations", []),
         "sandbox_removed": cleanup.get("sandbox_removed"),
         "steps": steps,
@@ -64,13 +72,18 @@ async def audit(url: str, *, base: str | None = None, client: httpx.AsyncClient 
     try:
         response = await client.post(f"{base}/api/jobs", json={"url": url})
         if response.status_code != 202:
-            detail = response.json().get("detail") if "json" in response.headers.get("content-type", "") else response.text[:300]
+            detail = object_or_empty(response.json()).get("detail") if "json" in response.headers.get("content-type", "") else response.text[:300]
+            detail = detail or "Request refused"
             return {"error": detail, "http_status": response.status_code,
                     "retry_after_seconds": response.headers.get("retry-after")}
-        job_id = response.json()["id"]
+        job_id = object_or_empty(response.json()).get("id")
+        if not isinstance(job_id, str) or not job_id:
+            return {"error": "Invalid job response"}
         deadline = time.monotonic() + timeout
         while True:
             job = (await client.get(f"{base}/api/jobs/{job_id}")).json()
+            if not isinstance(job, dict):
+                return {"error": "Invalid job response", "job_id": job_id}
             if job.get("state") in TERMINAL and job.get("phase") == "finished" or job.get("state") in {"failed", "cancelled", "timed_out"}:
                 return summarize(job, base)
             if time.monotonic() > deadline:

@@ -2,7 +2,6 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from pydantic import ValidationError
 
 from app.budgets import BudgetExceeded, BudgetStore
 from app.config import Settings
@@ -95,9 +94,8 @@ def test_rate_limit_does_not_store_client_address(settings):
         assert "192.0.2." not in repr(db.execute("SELECT * FROM counters").fetchall())
 
 
-def test_non_vultr_endpoint_rejected():
-    with pytest.raises(ValidationError):
-        Settings(vultr_inference_base_url="https://example.org/v1")
+def test_non_vultr_public_https_endpoint_accepted():
+    assert Settings(vultr_inference_base_url="https://example.org/v1").inference("extract")[0] == "https://example.org/v1"
 
 
 

@@ -73,7 +73,7 @@ def create_app(settings: Settings | None = None, manager: JobManager | None = No
 
     @app.get("/api/jobs/{job_id}")
     async def status(job_id: str, request: Request):
-        return get_job(request, job_id).public(settings.vultr_inference_key.get_secret_value())
+        return get_job(request, job_id).public(settings.inference_secrets)
 
     @app.post("/api/jobs/{job_id}/stop", status_code=202)
     async def stop(job_id: str, request: Request):

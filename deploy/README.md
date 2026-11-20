@@ -216,3 +216,50 @@ References: [Vultr inference API](https://api.vultrinference.com/docs/reference)
 [Docker bridge gateway modes](https://docs.docker.com/engine/network/port-publishing/#gateway-modes),
 [Squid http_access](https://www.squid-cache.org/Doc/config/http_access/).
 
+
+## Portable inference and memory settings
+
+All new environment variables are optional; unset or empty values retain the
+existing Vultr URL, credentials, role models, JSON mode and memory limits.
+The controller reads these through `.env` (`env_file` in Compose); never pass
+inference credentials to the sandbox or proxy. No README marketing text needs
+to change to use these settings.
+
+| Variable | Purpose and fallback when unset/empty |
+| --- | --- |
+| `DOCSRUNNER_INFERENCE_BASE_URL` | Main OpenAI-compatible endpoint for extraction, classification and diagnosis; falls back to `VULTR_INFERENCE_BASE_URL`, default `https://api.vultrinference.com/v1` |
+| `DOCSRUNNER_INFERENCE_KEY` | Main credential; falls back to `VULTR_INFERENCE_KEY` (default empty) |
+| `DOCSRUNNER_INFERENCE_MODEL` | Main model; falls back per role to `DOCSRUNNER_MODEL_EXTRACT` or `DOCSRUNNER_MODEL_PLAN` (default empty) |
+| `DOCSRUNNER_GUARD_BASE_URL` | Injection detection endpoint; falls back to the resolved main endpoint |
+| `DOCSRUNNER_GUARD_KEY` | Detection credential; falls back to the resolved main credential |
+| `DOCSRUNNER_GUARD_MODEL` | Detection model; falls back to `DOCSRUNNER_INFERENCE_MODEL`, then legacy `DOCSRUNNER_MODEL_GUARD` (default empty) |
+| `DOCSRUNNER_JSON_EXTRACT` | Send `response_format: {"type":"json_object"}` for extraction; default `true` |
+| `DOCSRUNNER_JSON_CLASSIFY` | Same for classification (including repair checks); default `true` |
+| `DOCSRUNNER_JSON_DIAGNOSE` | Same for diagnosis; default `true` |
+| `DOCSRUNNER_JSON_GUARD` | Same for injection detection (including repairs); default `true` |
+| `DOCSRUNNER_SANDBOX_MEMORY_MIB` | Sandbox memory and memory+swap limit in MiB; default `512`, integer >= `6` |
+| `DOCSRUNNER_PROXY_MEMORY_MIB` | Proxy memory and memory+swap limit in MiB; default `128`, integer >= `6` |
+
+New values take precedence independently for each field. When changing the
+detection provider, configure its credential too; a blank key inherits the main
+key. Setting only the main model applies it to every role unless the new guard
+model overrides it. With no new model variables, the three legacy role model
+settings keep their original behavior.
+
+Inference URLs must use HTTPS, standard ports, no userinfo, query or fragment,
+and a public destination. Local/private IP literals and local hostnames are
+rejected during settings validation. DNS answers are checked on each request;
+all must be public, and the connection is pinned to a checked IP with the
+original Host and TLS SNI. Redirects and environment proxies are disabled.
+Set a role's JSON flag to `false` for providers without JSON-mode support;
+fence removal, strict schema validation and one malformed-answer retry still
+apply. Provider rate/quota errors end the job with a fixed retry-later message,
+without exposing the provider's response. The provider may have a shorter
+rate window than a day; Docs Runner does not assume a reset timestamp.
+Unexpected failures log the full traceback and exception chain, with all three
+configured credential values redacted; API and UI error messages remain short.
+Live report limits (and the UI sandbox limit) follow the memory settings.
+
+For a 1 GiB VM, start with `DOCSRUNNER_SANDBOX_MEMORY_MIB=256` and `DOCSRUNNER_PROXY_MEMORY_MIB=64`, then measure peak RSS.
+Leave room for the controller, Docker, Caddy and OS; two concurrent jobs can still exhaust 1 GiB, so submit one job at a time.
+Use a Compose override to budget controller memory (its current limit is 1 GiB); container limits alone do not guarantee host capacity.

@@ -135,5 +135,8 @@ class Fetcher:
                     soup = BeautifulSoup(raw, "html.parser")
                     if soup.select_one('input[type="password"]'):
                         raise FetchError("Login pages are unsupported")
-                return Document(current, urlsplit(current).hostname, raw, extract_body(raw, kind))
+                body = extract_body(raw, kind)
+                if not body.strip():
+                    raise FetchError("Public page has no readable content")
+                return Document(current, urlsplit(current).hostname, raw, body)
         raise FetchError("Too many redirects")

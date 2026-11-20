@@ -3,6 +3,7 @@ import dataclasses
 import json
 import logging
 import time
+import traceback
 import uuid
 from dataclasses import dataclass, field
 
@@ -10,7 +11,7 @@ from app.budgets import BudgetExceeded, BudgetStore
 from app.config import Settings
 from app.fetch import Fetcher, FetchError
 from app.judge import judge
-from app.llm import InvalidModelOutput, LLM
+from app.llm import InferenceLimitExceeded, InvalidModelOutput, LLM
 from app.models import Attempt, Plan, StepResult
 from app.policy import SourceMismatch, classify, verify_plan_source
 from app.redact import redact
@@ -161,12 +162,14 @@ class JobManager:
             async with deadline:
                 job.state = "running"
                 job.presentation = {"simulated": False, "label": job.id,
-                                    "limits": {"cpus": 1, "memory_mib": 512, "seconds": self.settings.docsrunner_step_seconds, "pids": 128},
+                                    "limits": {"cpus": 1, "memory_mib": self.settings.docsrunner_sandbox_memory_mib,
+                                               "proxy_memory_mib": self.settings.docsrunner_proxy_memory_mib,
+                                               "seconds": self.settings.docsrunner_step_seconds, "pids": 128},
                                     "isolation": "One disposable sandbox shared across this job's steps", "no_secrets": True,
                                     "lifecycle": "not_created", "containment_events": []}
                 await job.emit("fetching")
                 document = await self.fetcher.fetch(job.url)
-                secret = self.settings.vultr_inference_key.get_secret_value()
+                secret = self.settings.inference_secrets
                 raw, body = redact(document.raw, secret), redact(document.body, secret)
                 llm = self.llm_factory()
                 await job.emit("guarding")
@@ -248,16 +251,15 @@ class JobManager:
                 job.state, job.error = "failed", "An external operation timed out"
         except asyncio.CancelledError:
             job.state, job.error = "cancelled", job.error or "Service shutdown"
-        except (BudgetExceeded, FetchError, InvalidModelOutput, SourceMismatch) as exc:
+        except (BudgetExceeded, FetchError, InvalidModelOutput, SourceMismatch, InferenceLimitExceeded) as exc:
             job.state, job.error = "failed", str(exc)
-        except (SandboxError, FileNotFoundError) as exc:
-            log.warning("job %s sandbox error: %s", job.id, redact(str(exc), self.settings.vultr_inference_key.get_secret_value()))
+        except (SandboxError, FileNotFoundError):
+            self.log_exception(job, "sandbox error")
             job.state, job.error = "failed", "Sandbox infrastructure unavailable; inspect VM setup"
-        except Exception as exc:
+        except Exception:
             # Never expose SDK exceptions, keys, payloads or tracebacks through the report;
-            # keep a redacted line in the server log so operators can tell causes apart.
-            log.error("job %s failed: %s: %s", job.id, type(exc).__name__,
-                      redact(str(exc), self.settings.vultr_inference_key.get_secret_value())[:500])
+            # retain the complete stack and exception chain, redacting all configured keys.
+            self.log_exception(job, "failed")
             job.state, job.error = "failed", "Processing failed; check configuration or document format"
         finally:
             job.llm_calls = llm.calls if llm else 0
@@ -278,6 +280,7 @@ class JobManager:
                     if not all(job.cleanup.get(k) for k in ("sandbox_removed", "proxy_removed", "network_removed")):
                         job.state, job.error = "failed", "Cleanup incomplete; VM operator must remove managed resources"
                 except Exception:
+                    self.log_exception(job, "cleanup failed")
                     job.cleanup = {"sandbox_removed": False, "proxy_removed": False, "network_removed": False}
                     job.state, job.error = "failed", "Cleanup could not be verified"
             else:
@@ -291,8 +294,12 @@ class JobManager:
                 try:
                     await llm.close()
                 except Exception:
-                    pass
+                    self.log_exception(job, "inference client close failed")
             await job.emit("finished")
+
+    def log_exception(self, job: Job, context: str):
+        log.error("job %s %s:\n%s", job.id, context,
+                  redact(traceback.format_exc(), self.settings.inference_secrets))
 
     async def close(self):
         tasks = list(self.tasks.values())
@@ -316,7 +323,7 @@ class JobManager:
                 yield ": heartbeat\n\n"
             for event in pending:
                 after = event["id"]
-                safe_event = job.public(self.settings.vultr_inference_key.get_secret_value(), data=event)
+                safe_event = job.public(self.settings.inference_secrets, data=event)
                 yield f"id: {after}\nevent: progress\ndata: {json.dumps(safe_event)}\n\n"
             if job.phase == "finished":
                 return

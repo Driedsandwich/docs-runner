@@ -54,7 +54,10 @@ def test_proxy_also_denies_controller_public_ip():
 
 
 @pytest.mark.parametrize("runtimes,expected", [({"runc": {}}, "runc"), ({"runc": {}, "runsc": {}}, "runsc")])
-async def test_container_contract(monkeypatch, settings, runtimes, expected):
+@pytest.mark.parametrize("sandbox_memory,proxy_memory", [(512, 128), (256, 64)])
+async def test_container_contract(monkeypatch, settings, runtimes, expected, sandbox_memory, proxy_memory):
+    settings.docsrunner_sandbox_memory_mib = sandbox_memory
+    settings.docsrunner_proxy_memory_mib = proxy_memory
     calls = []
     async def fake_docker(*args, **kwargs):
         calls.append((args, kwargs))
@@ -72,7 +75,11 @@ async def test_container_contract(monkeypatch, settings, runtimes, expected):
     assert "egress:172.30.0.2" in create
     for option in ("--read-only", "--cap-drop", "--security-opt", "--memory", "--memory-swap", "--pids-limit", "--cpus", "--tmpfs", "--user", "--dns", "--add-host"):
         assert option in create
-    assert "512m" in create and "128" in create and "65532:65532" in create
+    assert "128" in create and "65532:65532" in create
+    proxy_create = next(args for args, _ in calls if args[:3] == ("create", "--name", runner.proxy))
+    for args, memory in ((create, sandbox_memory), (proxy_create, proxy_memory)):
+        assert args[args.index("--memory") + 1] == f"{memory}m"
+        assert args[args.index("--memory-swap") + 1] == f"{memory}m"
     assert "--env" not in create and "--volume" not in create and "--privileged" not in create
     assert "--publish" not in create and "--network=host" not in create
     assert runner.runtime == expected
