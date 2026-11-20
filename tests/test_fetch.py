@@ -116,3 +116,15 @@ async def test_oversized_and_compressed_pages_fail_closed(monkeypatch, compresse
     with pytest.raises(FetchError):
         await Fetcher("https://demo.example.org").request("https://example.org/doc")
 
+
+
+@pytest.mark.parametrize("html", [
+    '<p>Run <code>pip install x</code></p><div style="display:none"><span style="color:red">hidden</span></div>',
+    '<p>Run <code>pip install x</code></p><div style="visibility: hidden"><p style="x"><b style="y">deep</b></p></div>',
+])
+def test_nested_styled_nodes_inside_a_hidden_parent_do_not_crash(html):
+    # A public job failed on 2026-11-07 with "'NoneType' object has no attribute 'get'";
+    # this nesting reproduces that exception on the previous code.
+    body = extract_body(html, "text/html")
+    assert "pip install x" in body
+    assert "hidden" not in body and "deep" not in body

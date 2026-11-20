@@ -64,7 +64,11 @@ def extract_body(raw: str, content_type: str) -> str:
     for node in list(soup.select('[hidden], [aria-hidden="true"]')):
         node.decompose()
     for node in list(soup.find_all(style=True)):
-        if any(x in node.get("style", "").replace(" ", "").lower() for x in ("display:none", "visibility:hidden")):
+        # Decomposing a hidden parent clears the attrs of descendants that are
+        # already in this list; Tag.get() on such a node raises AttributeError.
+        if node.attrs is None:
+            continue
+        if any(x in (node.get("style") or "").replace(" ", "").lower() for x in ("display:none", "visibility:hidden")):
             node.decompose()
     return (soup.find("main") or soup.find("article") or soup).get_text("\n", strip=True)
 
