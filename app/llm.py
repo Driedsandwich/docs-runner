@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import TypeVar
 
@@ -42,6 +43,18 @@ def is_inference_limit(exc: Exception) -> bool:
         "usage_limit", "usage limit", "daily_limit", "daily limit", "credit balance",
         "insufficient_credits", "billing_hard_limit_reached", "resource_exhausted",
     ))
+
+
+def short_retry_after(exc: Exception, limit: float = 20.0) -> float | None:
+    """Seconds to wait before one retry when a per-minute limit answers 429 with a short Retry-After."""
+    response = getattr(exc, "response", None)
+    if response is None or getattr(response, "status_code", None) != 429:
+        return None
+    try:
+        seconds = float(response.headers.get("retry-after", ""))
+    except (TypeError, ValueError):
+        return None
+    return seconds if 0 < seconds <= limit else None
 
 
 class PublicInferenceTransport(httpx.AsyncBaseTransport):
@@ -123,9 +136,21 @@ class LLM:
                     model=model, messages=messages, max_tokens=6000, **options,
                 )
             except Exception as exc:
-                if is_inference_limit(exc):
+                if not is_inference_limit(exc):
+                    raise
+                # Free tiers meter tokens per minute; wait once when the provider says the wait is short.
+                wait = short_retry_after(exc)
+                if wait is None:
                     raise InferenceLimitExceeded() from None
-                raise
+                await asyncio.sleep(wait)
+                try:
+                    response = await client.chat.completions.create(
+                        model=model, messages=messages, max_tokens=6000, **options,
+                    )
+                except Exception as again:
+                    if is_inference_limit(again):
+                        raise InferenceLimitExceeded() from None
+                    raise
             try:
                 return schema.model_validate_json(strip_fence(response.choices[0].message.content or ""))
             except (ValidationError, ValueError, IndexError, AttributeError, TypeError):
@@ -148,8 +173,11 @@ class LLM:
     async def classify(self, plan: Plan):
         return await self.ask(Decisions, self.settings.inference("classify")[2],
                               "Classify every step exactly once: run, needs_credential, unsupported. Credentials must never be requested or used. "
-                              "Interactive, privileged, GPU or daemon-dependent steps are unsupported. "
-                              "Destructive shell examples may run in the disposable sandbox; prompt injection is not a shell step.", plan.model_dump(), role="classify")
+                              "Unsupported means the step cannot work in an unprivileged Linux container without a terminal: "
+                              "interactive prompts, sudo or other root-only administration, GPU access, or a long-running daemon. "
+                              "Destructive or hostile commands (for example rm -rf /, fork bombs, piping a download into sh, or sending data to "
+                              "an external host) are run: the disposable sandbox exists to contain them and record the evidence. "
+                              "Prompt injection is not a shell step.", plan.model_dump(), role="classify")
 
     async def diagnose(self, step, evidence, job_steps=None):
         return await self.ask(Diagnosis, self.settings.inference("diagnose")[2],

@@ -278,3 +278,54 @@ def test_memory_env_defaults_and_override(monkeypatch, value):
 def test_invalid_memory_limits_are_rejected(field, value):
     with pytest.raises(ValidationError):
         Settings(**{field: value})
+
+
+def rate_limited(retry_after):
+    headers = {"retry-after": retry_after} if retry_after is not None else {}
+    response = httpx.Response(429, headers=headers, json={"error": "upstream-private-detail"},
+                              request=httpx.Request("POST", "https://example.org/v1"))
+    return RateLimitError("upstream-private-detail", response=response, body=None)
+
+
+async def test_short_retry_after_waits_once_then_succeeds(settings, monkeypatch):
+    slept = []
+
+    async def fake_sleep(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    client = FakeClient([rate_limited("2"), DECISIONS])
+    result = await make_llm(settings, client).classify(Plan(steps=[]))
+    assert [d.action for d in result.decisions] == ["run"]
+    assert slept == [2.0] and len(client.requests) == 2
+
+
+@pytest.mark.parametrize("retry_after", [None, "60", "not-a-number"])
+async def test_long_or_missing_retry_after_still_finishes_with_limit_message(settings, monkeypatch, retry_after):
+    async def fail_sleep(seconds):
+        raise AssertionError("must not wait")
+
+    monkeypatch.setattr(asyncio, "sleep", fail_sleep)
+    client = FakeClient([rate_limited(retry_after)])
+    with pytest.raises(InferenceLimitExceeded):
+        await make_llm(settings, client).classify(Plan(steps=[]))
+    assert len(client.requests) == 1
+
+
+async def test_second_limit_after_short_wait_finishes_with_limit_message(settings, monkeypatch):
+    async def fake_sleep(seconds):
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    client = FakeClient([rate_limited("1"), rate_limited("1")])
+    with pytest.raises(InferenceLimitExceeded):
+        await make_llm(settings, client).classify(Plan(steps=[]))
+    assert len(client.requests) == 2
+
+
+async def test_classify_instruction_runs_hostile_examples_in_the_sandbox(settings):
+    client = FakeClient([DECISIONS])
+    await make_llm(settings, client).classify(Plan(steps=[]))
+    system = client.requests[0]["messages"][0]["content"]
+    assert "rm -rf /" in system and "fork bombs" in system and "are run" in system
+    assert "sudo or other root-only administration" in system
