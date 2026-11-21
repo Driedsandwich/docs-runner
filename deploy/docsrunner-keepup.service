@@ -1,0 +1,9 @@
+[Unit]
+Description=Keep the Docs Runner demo (web and caddy) running
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/docs-runner
+ExecStart=/usr/local/bin/docsrunner-keepup.sh
