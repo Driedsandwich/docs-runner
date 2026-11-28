@@ -95,7 +95,7 @@ async def validate(base, output):
                 await page.locator("#url").fill("https://unrecorded.invalid/readme")
                 await page.locator("#run").click()
                 await expect(page.locator("#notice")).to_be_visible()
-                await expect(page.locator("#notice-text")).to_contain_text("この頁は記録の再生だけ。任意の URL は実行できない")
+                await expect(page.locator("#notice-text")).to_contain_text("This archive only replays saved reports")
                 await page.wait_for_timeout(250)
                 viewport["unknown_url_requests"] = len(result["requests"]) - before
                 assert viewport["unknown_url_requests"] == 0

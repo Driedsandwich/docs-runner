@@ -13,12 +13,16 @@ import time
 
 import httpx
 
-DEFAULT_BASE = "https://64-177-58-251.sslip.io"
+# No built-in deployment: a hostname that is no longer ours must never receive documents.
+DEFAULT_BASE = ""
 TERMINAL = {"completed", "failed", "timed_out", "cancelled"}
 
 
 def base_url() -> str:
-    return os.environ.get("DOCSRUNNER_URL", DEFAULT_BASE).rstrip("/")
+    base = os.environ.get("DOCSRUNNER_URL", DEFAULT_BASE).strip().rstrip("/")
+    if not base:
+        raise RuntimeError("Set DOCSRUNNER_URL (or --base) to a Docs Runner deployment")
+    return base
 
 
 def object_or_empty(value) -> dict:
@@ -98,7 +102,7 @@ async def audit(url: str, *, base: str | None = None, client: httpx.AsyncClient 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Audit a public quickstart with Docs Runner and print JSON.")
     parser.add_argument("url", help="public README or quickstart URL (http/https, ports 80/443)")
-    parser.add_argument("--base", default=None, help=f"Docs Runner deployment (default $DOCSRUNNER_URL or {DEFAULT_BASE})")
+    parser.add_argument("--base", default=None, help="Docs Runner deployment (default $DOCSRUNNER_URL; required)")
     args = parser.parse_args(argv)
     result = asyncio.run(audit(args.url, base=args.base))
     json.dump(result, sys.stdout, indent=2)

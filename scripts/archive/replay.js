@@ -4,7 +4,7 @@
   const base = new URL("../", document.currentScript.src);
   const readFile = window.fetch.bind(window);
   const disclosure = "Recorded report from the live deployment on 2026-11-03 (Vultr VM, gVisor runsc). Replayed in your browser: nothing is executed and no request leaves this page.";
-  const unsupported = "この頁は記録の再生だけ。任意の URL は実行できない。 This archive only replays saved reports; arbitrary URLs cannot be executed.";
+  const unsupported = "This archive only replays saved reports; arbitrary URLs cannot be executed.";
   let manifest;
   const ready = readFile(new URL("archive/manifest.json", base)).then(response => {
     if (!response.ok) throw new Error("Could not load the archive manifest. Reload to retry.");

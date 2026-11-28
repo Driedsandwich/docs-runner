@@ -221,7 +221,7 @@ files in /work do. Commands needing `cd` must include it in the command itself.
 - Command and expected-output quotes are checked against source text, but semantic
   extraction can still be wrong. Reports expose the source quotes for inspection.
   Model-suggested repairs are advisory, policy-checked and limited to one attempt.
-- The public demo (https://64-177-58-251.sslip.io) runs this setup on one Vultr VM; its saved job reports are in `docs/evidence/`.
+- The hackathon demo ran this setup on one Vultr VM from 2026-11-03 to 2026-11-28; its saved job reports are in `docs/evidence/`.
 
 References: [Vultr inference API](https://api.vultrinference.com/docs/reference),
 [Docker bridge gateway modes](https://docs.docker.com/engine/network/port-publishing/#gateway-modes),

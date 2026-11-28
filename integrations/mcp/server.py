@@ -1,7 +1,7 @@
 """MCP server: lets an AI agent audit a quickstart in Docs Runner before following it.
 
 Run with:  uv run --with 'mcp>=2,<3' --with httpx python integrations/mcp/server.py
-Set DOCSRUNNER_URL to use your own deployment (default: the public demo).
+Set DOCSRUNNER_URL to the Docs Runner deployment to call (required).
 """
 import pathlib
 import sys

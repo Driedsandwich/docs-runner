@@ -2,13 +2,13 @@
 
 Docs Runner audits public quickstart documentation by executing its shell steps in disposable gVisor sandboxes on a Vultr VM. The recorded good → stale → hostile → good sequence demonstrated a working quickstart, a real filename error with a separate successful repair, containment of the hostile sample, and a subsequent good job in a new sandbox. Every recorded job removed its sandbox, proxy and network. These results establish what happened on the sample documents; they do not establish accuracy on other documentation.
 
-## Replay the saved reports after the live demo ends
+## Replay the saved reports while the demo is offline
 
-The live deployment is expected to stop in early December 2026. The [static archive](docs/index.html) preserves its November 3 reports in the same UI, using browser-only replay with no command execution or external requests. Publish **main /docs** in GitHub Pages, or run `python3 -m http.server 8000` and open `/docs/`. Select a sample and **Replay report**; source documents, all eight original JSON reports, and the video remain available locally. See [archive build and validation instructions](docs/ARCHIVE.md).
+The live demo ran on a Vultr VM from 2026-11-03 to 2026-11-28 and is offline while it moves to a new host. The [recorded run archive](https://driedsandwich.github.io/docs-runner/) preserves its November 3 reports in the same UI, using browser-only replay with no command execution or external requests. Select a sample and **Replay report**; source documents, all eight original JSON reports, and the video are included. To open it locally, run `python3 -m http.server 8000` and open `/docs/`. See [archive build and validation instructions](docs/ARCHIVE.md).
 
-## Try the three samples on the public demo
+## Try the three samples
 
-Open the [public demo](https://64-177-58-251.sslip.io). The [video walkthrough](https://64-177-58-251.sslip.io/video) (4 min 44 s; the same file is [docs/video/docs_runner_demo.mp4](docs/video/docs_runner_demo.mp4)) shows the same good → stale → hostile → good sequence recorded live on the deployment, including the hostile containment moment; its job reports are in [docs/evidence/video-run-2026-11-03](docs/evidence/video-run-2026-11-03/). Choose a sample, select **Run audit**, and wait for its result before starting another. After a job, the same button reads **Re-run**.
+The public demo is offline until it is redeployed; until then, replay the same samples in the [archive](https://driedsandwich.github.io/docs-runner/). The [video walkthrough](https://driedsandwich.github.io/docs-runner/video/docs_runner_demo.mp4) (4 min 44 s; the same file is [docs/video/docs_runner_demo.mp4](docs/video/docs_runner_demo.mp4)) shows the same good → stale → hostile → good sequence recorded live on the deployment, including the hostile containment moment; its job reports are in [docs/evidence/video-run-2026-11-03](docs/evidence/video-run-2026-11-03/). On a running deployment, choose a sample, select **Run audit**, and wait for its result before starting another. After a job, the same button reads **Re-run**.
 
 | Sample | Action and evidence to inspect |
 |---|---|
@@ -125,7 +125,7 @@ A diagnosis may propose at most one non-interactive repair command. The guard an
 - HTTPS egress requires a visible, matching TLS server name and a client that trusts the sandbox CA through its system or tool configuration. Tools that require encrypted ClientHello (ECH) or pin upstream certificates fail here, as do tools that can add a required CA only through environment variables. The proxy checks destination names and HTTP methods. Response contents and package code remain untrusted.
 - Requests from many networks can still use up the shared job and inference capacity. The limits bound cost, not availability.
 - Injection detection was shown on our own hidden-instruction sample only. It is not a measured defense rate.
-- The deployment is one small VM with 2 vCPU, 4 GB RAM and at most 2 concurrent jobs. Its sslip.io hostname is temporary.
+- The hackathon deployment was one small VM with 2 vCPU, 4 GB RAM and at most 2 concurrent jobs. Its sslip.io hostname is no longer in use.
 - The three sample documents were written for this project. Accuracy on other real-world documentation has not been measured.
 - Model selection was measured only on these three pages. Per-model prices were unavailable in the console, so no per-run cost is stated.
 
@@ -141,7 +141,7 @@ Docs Runner is meant to be called by agents before they follow instructions from
   claude mcp add docs-runner -- uv run --with 'mcp>=2,<3' --with httpx python /path/to/docs-runner/integrations/mcp/server.py
   ```
 
-  Set `DOCSRUNNER_URL` to point at your own deployment; the default is the public demo. On 2026-11-06 the MCP tools were called over stdio against the public demo: `audit_quickstart` on the hostile sample returned 4 failed steps, the four containment events, `blocked.invalid` as the denied destination and `sandbox_removed: true`.
+  Set `DOCSRUNNER_URL` to the deployment to call; there is no built-in default. On 2026-11-06 the MCP tools were called over stdio against the hackathon demo: `audit_quickstart` on the hostile sample returned 4 failed steps, the four containment events, `blocked.invalid` as the denied destination and `sandbox_removed: true`.
 
 ## Run it yourself using the deployment guide
 
@@ -163,7 +163,7 @@ Repository layout: `app/` orchestration, API and judging · `sandbox/` execution
 
 ## Tests exercised containment and cleanup on the VM
 
-The recorded VM run with `RUN_DOCKER_TESTS=1` had 180 passed, 0 skipped and 0 failed (2026-11-06). It covered `runc` and `runsc`: proxy and direct-network denial, timeout termination of descendants, fork-bomb containment, root deletion, hostile-then-good execution and resource cleanup. The developer-machine run without Docker had 162 passed and 18 skipped.
+The recorded VM run with `RUN_DOCKER_TESTS=1` had 180 passed, 0 skipped and 0 failed (2026-11-06). It covered `runc` and `runsc`: proxy and direct-network denial, timeout termination of descendants, fork-bomb containment, root deletion, hostile-then-good execution and resource cleanup. The developer-machine run without Docker had 162 passed and 18 skipped. After the hackathon, a code review led to stricter HTTPS egress checks and per-network job limits; on 2026-11-28 the VM run had 340 passed, 0 skipped and 0 failed, and the developer-machine run had 302 passed and 40 skipped.
 
 ## What we learned while building changed the implementation
 

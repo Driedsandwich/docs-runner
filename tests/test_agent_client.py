@@ -46,3 +46,13 @@ async def test_audit_reports_refusal_without_raising():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         result = await audit("https://docs.example/q", base="https://demo.example", client=client)
     assert result == {"error": "Rate limit", "http_status": 429, "retry_after_seconds": "60"}
+
+
+def test_base_url_has_no_built_in_deployment(monkeypatch):
+    import pytest
+    from app import agent_client
+    monkeypatch.delenv("DOCSRUNNER_URL", raising=False)
+    with pytest.raises(RuntimeError):
+        agent_client.base_url()
+    monkeypatch.setenv("DOCSRUNNER_URL", "https://docs-runner.example/ ")
+    assert agent_client.base_url() == "https://docs-runner.example"
