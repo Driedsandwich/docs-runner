@@ -1,0 +1,16 @@
+/* Archive additions only; the application's stylesheet is copied unchanged. */
+.archive-banner {
+  padding:8px 0;
+  border-bottom:1px solid var(--border);
+  color:var(--muted);
+  font-size:12px;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px 16px;
+}
+.archive-banner strong { color:var(--text); }
+.archive-banner a,.archive-reports a,#source-line a { text-decoration:underline; }
+.archive-reports { margin-top:16px; font-size:12px; overflow-wrap:anywhere; }
+.archive-reports>span { display:block; margin:8px 0; }
+#run-context { overflow-wrap:anywhere; min-width:0; }
