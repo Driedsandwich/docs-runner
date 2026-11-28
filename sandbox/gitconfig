@@ -1,3 +1,4 @@
 [http]
     proxy = http://egress:3128
+    sslCAInfo = /etc/ssl/certs/ca-certificates.crt
 

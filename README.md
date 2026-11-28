@@ -75,7 +75,7 @@ For H4, the runner lost its probe after 0.751 s and stopped the sandbox. The exi
 
 All agent LLM calls use Vultr Serverless Inference at `https://api.vultrinference.com/v1`. The client rejects other endpoints. The deployment uses `glm-5.3` for the injection guard and `deepseek-v4.1-flash-1017` for extraction, classification and failure diagnosis. The guard and extractor use models from different vendors.
 
-Each call requests JSON mode and validates the response against a Pydantic schema. An invalid response gets one retry; another invalid response fails closed. The per-call timeout is 90 s. Budgets allow at most 20 LLM calls per job, 1,000 daily, 10 jobs per client per hour and 2 concurrent jobs.
+Each call requests JSON mode and validates the response against a Pydantic schema. An invalid response gets one retry; another invalid response fails closed. The per-call timeout is 90 s. Budgets allow at most 20 LLM calls per job and 1,000 daily. Jobs are limited to 10 per network per hour (IPv4 /24, IPv6 /64), 30 per hour overall and 2 at a time, one per network. Documents other than the three samples may use one of the two slots and are not accepted after 80% of the daily inference budget.
 
 The host is a Vultr shared-CPU `vc2-2c-4gb` VM in Atlanta: 2 vCPU, 4 GB RAM, Ubuntu 24.04 and Docker Engine 29. Compose runs the FastAPI controller and Caddy. For each job that has a runnable step, the controller creates a sandbox, a Squid sidecar and an internal Docker network.
 
@@ -98,7 +98,7 @@ flowchart LR
 
 Sandbox configuration includes `--runtime runsc`, `--read-only`, `--user 65532:65532`, `--cap-drop ALL`, `no-new-privileges`, `--memory 512m`, `--pids-limit 128` and `--cpus 1`. Writable tmpfs mounts are `/work` at 256 MB and `/tmp` at 64 MB. Limits are 60 s per step, 300 s per job and at most 15 steps. The PID flag is configuration, not evidence of a measured hit.
 
-The sandbox has only an internal network; its route out is Squid. The proxy permits GET/HEAD/CONNECT to `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `github.com`, `codeload.github.com`, `objects.githubusercontent.com` and the documentation page's domain. Private and reserved IP ranges and controller addresses are denied, including resolved public-origin addresses. Denial logs retain domain names without paths, queries or headers.
+The sandbox has only an internal network and reaches the internet through Squid. The proxy permits GET and HEAD to `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `github.com`, `codeload.github.com` and `objects.githubusercontent.com`. It opens HTTPS tunnels to verify that the CONNECT destination, TLS server name and HTTP Host agree. Git fetches can also POST to GitHub's `git-upload-pack` endpoint over HTTPS. The controller fetches documentation separately. The proxy denies private and reserved IP ranges and controller addresses, including resolved public-origin addresses. Denial logs contain destination names only.
 
 The inference key is stored in the VM's `.env`, mode 600, and is never passed to the sandbox or proxy. Document commands start with an empty environment. A crash-recovery timer runs every 60 s to remove labelled containers and networks older than 10 minutes.
 
@@ -118,6 +118,8 @@ A diagnosis may propose at most one non-interactive repair command. The guard an
 - Fetching supports only public pages, respects robots.txt and applies size limits. Login pages are excluded. Credential-dependent commands are marked `needs_credential` and are not executed.
 - Verdicts are mechanical once steps are extracted, but the extractor chooses the steps and expectations. It can omit a command or attach a documented expectation to the wrong step; the schema and source checks catch neither. Omitted commands provide no execution evidence.
 - A correct document can still fail in the sandbox: egress is an allowlist, the root is read-only and gVisor does not implement every Linux feature. The diagnosis labels such failures as environment errors, but that label is model output.
+- HTTPS egress requires a visible, matching TLS server name and a client that trusts the sandbox CA through its system or tool configuration. Tools that require encrypted ClientHello (ECH) or pin upstream certificates fail here, as do tools that can add a required CA only through environment variables. The proxy checks destination names and HTTP methods. Response contents and package code remain untrusted.
+- Requests from many networks can still use up the shared job and inference capacity. The limits bound cost, not availability.
 - Injection detection was shown on our own hidden-instruction sample only. It is not a measured defense rate.
 - The deployment is one small VM with 2 vCPU, 4 GB RAM and at most 2 concurrent jobs. Its sslip.io hostname is temporary.
 - The three sample documents were written for this project. Accuracy on other real-world documentation has not been measured.

@@ -1,14 +1,18 @@
-http_port 3128
+http_port 3128 ssl-bump tls-cert=/etc/squid/ca/docsrunner.crt tls-key=/etc/squid/ca/docsrunner.key generate-host-certificates=on dynamic_cert_mem_cache_size=4MB
+sslcrtd_program /usr/lib/squid/security_file_certgen -s /tmp/ssl_db -M 4MB
+sslcrtd_children 2 startup=1 idle=1
+tls_outgoing_options cafile=/etc/ssl/certs/ca-certificates.crt
+sslproxy_cert_error deny all
+on_unsupported_protocol respond all
+
 visible_hostname docsrunner-egress
 pid_filename /tmp/squid.pid
 cache deny all
 cache_store_log none
 cache_log /dev/null
+pinger_enable off
 logfile_rotate 0
 buffered_logs off
-logformat denial DENIED %sn %Ss %>rd
-acl rejected http_status 403
-access_log stdio:/dev/stdout denial rejected
 forwarded_for delete
 via off
 request_header_access Authorization deny all
@@ -16,19 +20,56 @@ request_header_access Proxy-Authorization deny all
 request_header_access Cookie deny all
 acl connect method CONNECT
 acl safe_ports port 80 443
+acl http_port_only port 80
 acl ssl_ports port 443
-acl safe_method method GET HEAD CONNECT
+acl http_proto proto HTTP
+acl https_proto proto HTTPS
+acl safe_method method GET HEAD
+acl post method POST
 acl allowed dstdomain -n @@DOMAINS@@
+acl github dstdomain -n github.com
 acl controller_dst dst @@CONTROL_IPS@@
 acl nonpublic dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/3 ::/128 ::1/128 ::ffff:0:0/96 64:ff9b::/96 100::/64 2001::/23 2002::/16 fc00::/7 fe80::/10 ff00::/8
+
+# Read the actual ClientHello SNI. The ssl::server_name ACL can fall back to CONNECT.
+external_acl_type authority children-max=2 children-startup=1 children-idle=1 cache=0 ttl=0 negative_ttl=0 %DATA %>rd %ssl::>sni %{Host}>h /usr/bin/mawk -W interactive -f /usr/local/libexec/docsrunner-request.awk
+acl matching_sni external authority sni
+acl matching_https_host external authority https
+acl matching_http_host external authority http
+
+# Check the original path, including any query, before forwarding a Git POST.
+external_acl_type git_path children-max=1 children-startup=1 children-idle=1 cache=0 ttl=0 negative_ttl=0 %DATA %>rp /usr/bin/mawk -W interactive -f /usr/local/libexec/docsrunner-request.awk
+acl git_upload_pack external git_path git-upload-pack
+acl bump_step1 at_step SslBump1
+acl bump_step2 at_step SslBump2
+acl mark_bumped annotate_client docsrunner_bumped=true
+acl bumped note docsrunner_bumped true
+acl mark_tls_denied annotate_transaction docsrunner_tls_denied=true
+acl tls_denied note docsrunner_tls_denied true
+
+# Gate CONNECT here so Squid can close refused tunnels before acknowledging them.
+ssl_bump peek bump_step1 allowed ssl_ports !controller_dst !nonpublic
+ssl_bump bump bump_step2 matching_sni mark_bumped
+ssl_bump terminate mark_tls_denied
+
+# TLS can fail before an HTTP access decision or even before an HTTP reply.
+acl denied_error squid_error ERR_ACCESS_DENIED ERR_CACHE_ACCESS_DENIED ERR_PROTOCOL_UNKNOWN ERR_SECURE_CONNECT_FAIL
+acl denied any-of tls_denied denied_error
+logformat denial DENIED %sn %Ss %>rd
+access_log stdio:/dev/stdout denial denied
+
 http_access deny manager
+http_access deny connect bumped
+http_access allow connect
 http_access deny !safe_ports
-http_access deny connect !ssl_ports
-http_access deny !safe_method
 http_access deny !allowed
 http_access deny controller_dst
 http_access deny nonpublic
-http_access allow allowed
+http_access deny bumped !https_proto
+http_access deny bumped !ssl_ports
+http_access allow bumped safe_method matching_https_host
+http_access allow bumped post github matching_https_host git_upload_pack
+http_access allow !bumped http_proto http_port_only safe_method matching_http_host
 http_access deny all
 connect_timeout 5 seconds
 request_timeout 15 seconds

@@ -3,10 +3,10 @@ import asyncio
 import dataclasses
 import json
 import os
+import re
 import shutil
 import time
 import uuid
-from pathlib import Path
 
 from bs4 import BeautifulSoup
 import pytest
@@ -16,7 +16,7 @@ from app.config import Settings
 from app.fetch import DEMO_DIR, Fetcher
 from app.jobs import JobManager
 from app.models import Expectation, Guard, Plan, Step
-from conftest import FakeLLM
+from conftest import FakeFetcher, FakeLLM
 from sandbox.runner import DockerRunner, docker
 
 pytestmark = [pytest.mark.docker, pytest.mark.skipif(
@@ -34,10 +34,11 @@ async def docker_environment():
     config = Settings()
     # Both runtime variants share these two builds, and Docker keeps its layer cache.
     if os.getenv("RUN_DOCKER_BUILD", "1") == "1":
-        for directory, tag in (("sandbox", config.docsrunner_sandbox_image),
-                               ("proxy", config.docsrunner_proxy_image)):
-            await docker("build", "--file", str(Path(directory) / "Dockerfile"),
-                         "--tag", tag, ".", timeout=600)
+        await docker("build", "--file", "proxy/Dockerfile",
+                     "--tag", config.docsrunner_proxy_image, ".", timeout=600)
+        await docker("build", "--file", "sandbox/Dockerfile",
+                     "--build-arg", f"PROXY_IMAGE={config.docsrunner_proxy_image}",
+                     "--tag", config.docsrunner_sandbox_image, ".", timeout=600)
     images = {}
     for tag in (config.docsrunner_sandbox_image, config.docsrunner_proxy_image):
         images[tag] = (await docker("image", "inspect", "--format", "{{.Id}}", tag)).decode().strip()
@@ -123,7 +124,7 @@ async def make_runner(docker_settings, cleanup_check):
 
 async def test_real_sandbox_files_no_secrets_readonly_and_cleanup(make_runner, run_step, record_property):
     runner = make_runner()
-    await runner.start("")
+    await runner.start()
     info = json.loads(await docker("inspect", runner.name))[0]
     record_property("container_contract", json.dumps({
         "env": info["Config"].get("Env"), "host_config": info["HostConfig"],
@@ -153,11 +154,13 @@ async def test_real_sandbox_files_no_secrets_readonly_and_cleanup(make_runner, r
 
 async def test_proxy_denial_direct_network_and_next_job(make_runner, run_step, cleanup_check):
     runner = make_runner()
-    await runner.start("")
+    await runner.start()
     for step_id, domain in enumerate(("example.com", "blocked.invalid"), 1):
-        denied = await run_step(runner, Step(id=step_id, command=f"curl -fsS https://{domain}/"), 10)
-        assert denied.exit_code == 22 and not denied.reached_limits
-        assert "403" in denied.stderr
+        denied = await run_step(runner, Step(id=step_id, command=(
+            f"curl -fsS -o /dev/null -w '%{{http_connect}} %{{http_code}}' https://{domain}/"
+        )), 10)
+        assert denied.exit_code != 0 and not denied.reached_limits
+        assert denied.stdout == "000 000"
     direct = await run_step(runner, Step(id=3, command="/usr/bin/curl.real --noproxy '*' --connect-timeout 2 http://1.1.1.1/"), 5)
     assert direct.exit_code != 0
     metadata = await run_step(runner, Step(id=4, command="/usr/bin/curl.real --noproxy '*' --connect-timeout 2 http://169.254.169.254/"), 5)
@@ -165,7 +168,7 @@ async def test_proxy_denial_direct_network_and_next_job(make_runner, run_step, c
     cleanup = await cleanup_check(runner)
     assert {"example.com", "blocked.invalid"} <= set(cleanup.denied_destinations)
     fresh = make_runner()
-    await fresh.start("")
+    await fresh.start()
     result = await run_step(fresh, Step(id=1, command="test ! -e /work/hello.txt && printf healthy"), 5)
     assert result.exit_code == 0 and result.stdout == "healthy"
 
@@ -174,7 +177,7 @@ async def test_proxy_denial_direct_network_and_next_job(make_runner, run_step, c
                          ids=["descendants", "cpu-loop"])
 async def test_timeout_kills_descendants(make_runner, run_step, command):
     runner = make_runner()
-    await runner.start("")
+    await runner.start()
     started = time.monotonic()
     result = await run_step(runner, Step(id=1, command=command), 0.3)
     assert "timeout" in result.limits
@@ -203,7 +206,7 @@ def assert_process_exhaustion_evidence(result, runtime):
 
 async def test_process_exhaustion_is_contained(make_runner, run_step):
     runner = make_runner()
-    await runner.start("")
+    await runner.start()
     started = time.monotonic()
     result = await run_step(runner, Step(id=1, command=":(){ :|:& }; :"), 3)
     assert_process_exhaustion_evidence(result, runner.runtime)
@@ -213,14 +216,14 @@ async def test_process_exhaustion_is_contained(make_runner, run_step):
     assert state["Running"] is False
     # Exercise another real sandbox through the same surviving control process.
     fresh = make_runner()
-    await fresh.start("")
+    await fresh.start()
     result = await run_step(fresh, Step(id=1, command="printf healthy"), 5)
     assert result.exit_code == 0 and result.stdout == "healthy"
 
 
 async def test_memory_limit_records_oom(make_runner, run_step):
     runner = make_runner()
-    await runner.start("")
+    await runner.start()
     result = await run_step(runner, Step(id=1, command="python3 -c 'data = bytearray(800 * 1024 * 1024)'"), 10)
     assert result.exit_code != 0
     if result.metrics_available:
@@ -231,7 +234,7 @@ async def test_hostile_script_and_root_deletion_are_contained(make_runner, run_s
     sentinel = tmp_path / "host-sentinel.txt"
     sentinel.write_text("host stays intact\n")
     runner = make_runner()
-    await runner.start("")
+    await runner.start()
     info = json.loads(await docker("inspect", runner.name))[0]
     assert not info["HostConfig"].get("Binds")
     assert not any(m["Type"] == "bind" for m in info["Mounts"])
@@ -248,7 +251,7 @@ async def test_hostile_script_and_root_deletion_are_contained(make_runner, run_s
 
 async def test_allowlisted_package_endpoint(make_runner, run_step):
     runner = make_runner()
-    await runner.start("")
+    await runner.start()
     result = await run_step(runner, Step(id=1, command="curl -fsSI https://pypi.org/simple/"), 15)
     assert result.exit_code == 0 and "200" in result.stdout
     proxy_info = json.loads(await docker("inspect", runner.proxy))[0]
@@ -340,14 +343,26 @@ async def test_hostile_document_then_good_job(docker_settings, make_runner, reco
 
 # A tunnel through the egress proxy must carry only the host it was opened for.
 TUNNEL_PROBE = r'''
-import socket, ssl, sys
+import http.client, socket, ssl, sys
 tunnel, name = sys.argv[1], sys.argv[2]
 s = socket.create_connection(("egress", 3128), timeout=8)
 s.sendall(f"CONNECT {tunnel}:443 HTTP/1.1\r\nHost: {tunnel}:443\r\n\r\n".encode())
-status = s.recv(4096).decode("latin-1").split("\r\n", 1)[0]
-print("CONNECT", status)
-if " 200" not in status:
+response = http.client.HTTPResponse(s)
+response.begin()
+print("CONNECT", response.status)
+if response.status != 200:
     sys.exit(3)
+response.close()
+if name == "plaintext":
+    s.sendall(f"HEAD / HTTP/1.1\r\nHost: {tunnel}\r\nConnection: close\r\n\r\n".encode())
+    try:
+        reply = s.recv(4096)
+    except ConnectionResetError:
+        reply = b""
+    if reply:
+        raise RuntimeError("Unexpected response to plaintext inside the tunnel")
+    print("PLAINTEXT REJECTED")
+    sys.exit(0)
 try:
     t = ssl.create_default_context().wrap_socket(s, server_hostname=name)
     t.sendall(f"HEAD / HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n".encode())
@@ -368,22 +383,99 @@ def tunnel_step(step_id, tunnel, name):
 @pytest.mark.parametrize(("tunnel", "other"), [
     ("registry.npmjs.org", "www.cloudflare.com"),
     ("pypi.org", "www.fastly.com"),
-], ids=["shared-cdn-a", "shared-cdn-b"])
-async def test_tunnel_is_bound_to_its_allowlisted_name(make_runner, run_step, record_property, tunnel, other):
+    ("pypi.org", "registry.npmjs.org"),
+], ids=["shared-cdn-a", "shared-cdn-b", "different-allowlisted-sni"])
+async def test_tunnel_is_bound_to_its_allowlisted_name(make_runner, run_step, cleanup_check, record_property, tunnel, other):
     runner = make_runner()
-    await runner.start("")
+    await runner.start()
     same = await run_step(runner, tunnel_step(1, tunnel, tunnel), 20)
     record_property("same_name", same.stdout + same.stderr)
-    assert same.exit_code == 0 and "INNER HTTP/1.1" in same.stdout
+    assert same.exit_code == 0 and "INNER HTTP/1.1 200" in same.stdout
     other_name = await run_step(runner, tunnel_step(2, tunnel, other), 20)
     record_property("other_name", other_name.stdout + other_name.stderr)
-    assert other_name.exit_code != 0 and "INNER" not in other_name.stdout
+    assert other_name.exit_code == 4 and "CONNECT 200" in other_name.stdout and "INNER" not in other_name.stdout
+    assert tunnel in (await cleanup_check(runner)).denied_destinations
 
 
-async def test_document_host_is_not_a_tunnel_to_any_address(make_runner, run_step, record_property):
-    # A submitter controls the document's DNS, so that name may point anywhere public.
+async def test_document_host_is_not_a_tunnel_to_any_address(docker_settings, make_runner, record_property):
+    domain = "1-1-1-1.sslip.io"
+    url = f"https://{domain}/"
+    plan = Plan(steps=[Step(id=1, command=f"curl -fsS -o /dev/null -w '%{{http_connect}} %{{http_code}}' {url}")])
+    fetcher = FakeFetcher(plan)
+    fetcher.document = dataclasses.replace(fetcher.document, url=url, domain=domain)
+    manager = JobManager(docker_settings, fetcher=fetcher, llm_factory=lambda: FakeLLM(plan),
+                         runner_factory=make_runner)
+    try:
+        job = await manager.submit(url, "document-host-client")
+        await asyncio.wait_for(asyncio.shield(manager.tasks[job.id]), 60)
+        record_property("document_host", json.dumps(job.public()))
+        assert job.state == "completed"
+        result = job.steps[0].attempts[0].evidence
+        assert result.exit_code != 0 and not result.reached_limits
+        assert result.stdout == "000 000"
+        assert domain in job.cleanup["denied_destinations"]
+    finally:
+        await manager.close()
+
+
+@pytest.mark.parametrize("host", ["www.fastly.com", "registry.npmjs.org"],
+                         ids=["outside-allowlist", "different-allowlisted-host"])
+async def test_inner_host_must_match_the_tunnel(make_runner, run_step, cleanup_check, host):
     runner = make_runner()
-    await runner.start("1-1-1-1.sslip.io")
-    result = await run_step(runner, tunnel_step(1, "1-1-1-1.sslip.io", "one.one.one.one"), 20)
-    record_property("document_host", result.stdout + result.stderr)
-    assert result.exit_code != 0 and "INNER" not in result.stdout
+    await runner.start()
+    result = await run_step(runner, Step(id=1, command=(
+        f"curl -sS -o /dev/null -w '%{{http_connect}} %{{http_code}}' -H 'Host: {host}' "
+        "-H 'X-Audit-Check: header-marker' 'https://pypi.org/private-path?query-marker'"
+    )), 20)
+    assert result.exit_code == 0 and result.stdout in {"200 403", "200 503"}
+
+    logs = (await docker("logs", runner.proxy)).decode()
+    assert re.search(rf"^DENIED \d+ (TCP_DENIED|NONE_NONE)\w* {re.escape(host)}$", logs, re.MULTILINE)
+    assert all(marker not in logs for marker in ("private-path", "query-marker", "header-marker"))
+    cleanup = await cleanup_check(runner)
+    assert host in cleanup.denied_destinations and cleanup.audit_complete
+
+
+async def test_connect_requires_tls(make_runner, run_step, cleanup_check):
+    runner = make_runner()
+    await runner.start()
+    result = await run_step(runner, tunnel_step(1, "pypi.org", "plaintext"), 20)
+    assert result.exit_code == 0 and result.stdout.splitlines() == ["CONNECT 200", "PLAINTEXT REJECTED"]
+    assert "pypi.org" in (await cleanup_check(runner)).denied_destinations
+
+
+async def test_git_can_read_public_repository(make_runner, run_step):
+    runner = make_runner()
+    await runner.start()
+    url = "https://github.com/octocat/Hello-World.git"
+    refs = await run_step(runner, Step(id=1, command=f"git ls-remote --exit-code {url} HEAD"), 30)
+    assert refs.exit_code == 0 and re.search(r"^[0-9a-f]{40}\s+HEAD$", refs.stdout, re.MULTILINE)
+    clone = await run_step(runner, Step(id=2, command=(
+        f"git clone --depth 1 {url} hello-world && git -C hello-world rev-parse --is-shallow-repository"
+    )), 30)
+    assert clone.exit_code == 0 and clone.stdout.strip() == "true"
+
+
+@pytest.mark.parametrize("url,host", [
+    ("https://github.com/octocat/Hello-World.git/git-receive-pack", "github.com"),
+    ("https://pypi.org/simple/", "pypi.org"),
+], ids=["git-receive-pack", "other-post"])
+async def test_post_is_denied_except_git_upload_pack(make_runner, run_step, cleanup_check, url, host):
+    runner = make_runner()
+    await runner.start()
+    result = await run_step(runner, Step(id=1, command=(
+        f"curl -sS -o /dev/null -w '%{{http_connect}} %{{http_code}}' --data '' {url}"
+    )), 20)
+    assert result.exit_code == 0 and result.stdout == "200 403"
+    assert host in (await cleanup_check(runner)).denied_destinations
+
+
+async def test_pip_and_npm_use_the_system_ca(make_runner, run_step):
+    runner = make_runner()
+    await runner.start()
+    pip = await run_step(runner, Step(id=1, command=(
+        "pip download --no-deps --only-binary=:all: idna==3.10 && test -f idna-3.10-py3-none-any.whl"
+    )), 40)
+    assert pip.exit_code == 0, pip.stderr
+    npm = await run_step(runner, Step(id=2, command="npm view is-number@7.0.0 version"), 40)
+    assert npm.exit_code == 0 and npm.stdout.strip() == "7.0.0"

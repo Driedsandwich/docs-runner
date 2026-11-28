@@ -217,7 +217,7 @@ class JobManager:
                             runner = self.runner_factory(job.id)
                             job.presentation["lifecycle"] = "creating"
                             await job.emit("starting_sandbox")
-                            await runner.start(document.domain)
+                            await runner.start()
                             job.runtime = runner.runtime
                             job.presentation.update(lifecycle="isolated", sandbox_id=getattr(runner, "name", None))
                         await job.emit(f"running:{step.id}")

@@ -1,6 +1,6 @@
 # Single Ubuntu VM
 
-Target: Ubuntu 24.04 on a CPU Vultr VM, Docker Engine **28+**, Compose v2,
+Target: Ubuntu 24.04 on a CPU Vultr VM, Docker Engine **28+**, Compose **2.17+**,
 cgroup v2, iptables enabled. Start with 2 vCPU / 4 GiB RAM; measure on the VM.
 Use a dedicated VM for this demonstration. Do not place other workloads or
 credentials in sandbox images. The controller's Docker socket is a trusted,
@@ -34,11 +34,15 @@ host-administrator-equivalent boundary.
    ```sh
    cd /opt/docsrunner
    docker network create docsrunner-egress
-   docker compose --env-file .env -f deploy/compose.yaml build web proxy sandbox
+   docker compose --env-file .env -f deploy/compose.yaml --profile images build web proxy sandbox
    docker compose --env-file .env -f deploy/compose.yaml up -d web caddy
    ```
 
    The `proxy`/`sandbox` Compose services are image-build definitions only.
+   Compose builds the proxy before the sandbox, which copies the proxy CA certificate.
+   Rebuild the sandbox whenever you rebuild the proxy so it trusts the matching CA.
+   For standalone builds, pass the proxy image tag as `--build-arg PROXY_IMAGE=<tag>`
+   when building the sandbox. The Dockerfile defaults to `docsrunner-proxy:local`.
    The controller launches one sandbox plus one dedicated Squid sidecar and
    isolated internal network per job. Caddy obtains and renews HTTPS certificates.
 5. Install the crash recovery timer:
@@ -150,11 +154,10 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://your-domain/api/jobs \
   -d '{"url":"https://example.org/quickstart","fixture":"hostile"}'
 ```
 
-The demo document hostname is passed to the proxy's exact hostname allowlist.
-Private-IP and controller-IP deny rules still take precedence; document fetching
-runs in the controller, and the sandbox cannot call back into the control API.
+The controller fetches the demo document. Sandbox egress uses a fixed exact
+hostname allowlist and denies private and controller IP addresses.
 
- The integration suite builds sandbox and proxy images once per session,
+The integration suite builds the proxy and then the sandbox once per session,
 creates and removes its own egress network, and tests runc plus registered runsc.
 Missing runsc is reported as skipped; a broken registered runtime fails.
 Set `RUN_DOCKER_BUILD=0` to reuse already built images on subsequent test runs.
@@ -192,10 +195,10 @@ files in /work do. Commands needing `cd` must include it in the command itself.
 
 ## Boundaries and remaining limitations
 
-- Exact hostname allowlist, no wildcard subdomains. HTTPS CONNECT passes encrypted
-  traffic to allowed hosts; this is not a content/exfiltration filter for those
-  hosts. The sandbox has no credentials. HTTP POST is blocked; encrypted HTTPS
-  methods are not inspected. Downloads and package install scripts remain untrusted.
+- The proxy checks the exact CONNECT destination, TLS server name, HTTP Host
+  and method. It allows GET and HEAD and permits POST only to GitHub's HTTPS
+  `git-upload-pack` endpoint. Downloads and package install scripts remain
+  untrusted. See the main README for client TLS compatibility limits.
 - Docker's isolated internal bridge has no host bridge address. Only the job's
   proxy is attached; sandbox external DNS forwarding is disabled. Squid rejects
   private/link-local/metadata destinations, the controller origin's resolved IPs,

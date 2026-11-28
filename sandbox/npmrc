@@ -1,5 +1,6 @@
 proxy=http://egress:3128
 https-proxy=http://egress:3128
+cafile=/etc/ssl/certs/ca-certificates.crt
 registry=https://registry.npmjs.org/
 cache=/tmp/npm
 audit=false

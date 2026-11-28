@@ -18,7 +18,6 @@ from app.jobs import Job, JobManager
 from app.main import create_app
 from app.models import Evidence, Expectation, Guard, Plan, Step
 from conftest import FakeLLM, FakeRunner
-from proxy.config import render
 from sandbox.runner import SandboxError
 
 
@@ -99,14 +98,9 @@ async def test_demo_api_fetch_guard_extract_execute_judge_and_sse(settings, monk
                                  limits=["timeout", "pids"] if name == "hostile" and step.id == 4 else []))
     class Runner(FakeRunner):
         name = "observed-container-name"
-        async def start(self, domain):
+        async def start(self):
             trace.append("start")
-            assert domain == "demo.example.org"
-            config = render(domain, ["93.184.216.34"])
-            assert domain in next(line for line in config.splitlines() if line.startswith("acl allowed "))
-            # A hostname allowlist entry must not remove the controller-IP boundary.
-            assert config.index("http_access deny controller_dst") < config.index("http_access allow allowed")
-            await super().start(domain)
+            await super().start()
 
         async def run(self, step, timeout):
             trace.append(f"run:{step.id}")

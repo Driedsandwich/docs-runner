@@ -52,6 +52,10 @@ services:
     build:
       context: ..
       dockerfile: sandbox/Dockerfile
+      args:
+        PROXY_IMAGE: docsrunner-proxy-build
+      additional_contexts:
+        docsrunner-proxy-build: "service:proxy"
     network_mode: none
 networks:
   control:

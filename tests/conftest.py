@@ -78,7 +78,7 @@ class FakeRunner:
         self.starts = 0
         self.cleaned = False
 
-    async def start(self, domain):
+    async def start(self):
         self.starts += 1
         self.alive = True
 

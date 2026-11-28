@@ -90,7 +90,7 @@ class DockerRunner:
         self.alive = False
         self.created = False
 
-    async def start(self, domain: str):
+    async def start(self):
         # Docker 28+ required for isolated bridge mode (no host-side bridge address).
         version = json.loads(await docker("version", "--format", "{{json .Server}}"))
         if int(version["Version"].split(".")[0]) < 28:
@@ -103,7 +103,8 @@ class DockerRunner:
         await docker("network", "create", "--internal", "--driver", "bridge",
                      "--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated",
                      "--label", "docsrunner.managed=true", self.network)
-        config = base64.b64encode(render(domain, await controller_addresses(self.settings.docsrunner_public_origin)).encode()).decode()
+        config = render(controller_ips=await controller_addresses(self.settings.docsrunner_public_origin))
+        encoded_config = base64.b64encode(config.encode()).decode()
         await docker("create", "--name", self.proxy, "--label", "docsrunner.managed=true",
                      "--network", self.network, "--network-alias", "egress",
                      "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -112,8 +113,7 @@ class DockerRunner:
                      "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777",
                      "--sysctl", "net.ipv4.ip_forward=0", "--sysctl", "net.ipv6.conf.all.disable_ipv6=1",
                      "--log-driver", "local", "--log-opt", "max-size=1m", "--log-opt", "max-file=1", "--log-opt", "compress=false",
-                     "--entrypoint", "/bin/sh", self.settings.docsrunner_proxy_image,
-                     "-c", 'printf %s "$1" | base64 -d > /tmp/squid.conf; exec /usr/sbin/squid -N -f /tmp/squid.conf', "--", config)
+                     self.settings.docsrunner_proxy_image, encoded_config)
         await docker("network", "connect", self.settings.docsrunner_egress_network, self.proxy)
         await docker("start", self.proxy)
         # gVisor does not see Docker's embedded DNS, so pin the proxy name to its address on the internal network.
