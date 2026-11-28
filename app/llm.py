@@ -187,7 +187,7 @@ class LLM:
                               "Evidence semantics: limits lists limits hit (timeout, oom, pids). 'pids_unmetered' only notes that "
                               "PID-limit events are not observable under gVisor; the process limit is still enforced by configuration, "
                               "so it is never evidence that containment is missing. exit_code null means the runner lost its probe and "
-                              "stopped the sandbox. HTTP 403 from the proxy means the egress allowlist denied the destination by design. "
+                              "stopped the sandbox. HTTP 403 from the proxy, or 'Proxy CONNECT aborted' when an HTTPS tunnel is refused, means the egress allowlist denied the destination by design. "
                               "'Read-only file system' means the sandbox root is read-only by design. "
                               "Suggest at most one noninteractive shell repair; null if unjustified. Never replace or print the expected output merely to pass. "
                               "Original expectations must stay unchanged.",
