@@ -2,13 +2,17 @@
 
 Docs Runner audits public quickstart documentation by executing its shell steps in disposable gVisor sandboxes on a Vultr VM. The recorded good → stale → hostile → good sequence demonstrated a working quickstart, a real filename error with a separate successful repair, containment of the hostile sample, and a subsequent good job in a new sandbox. Every recorded job removed its sandbox, proxy and network. These results establish what happened on the sample documents; they do not establish accuracy on other documentation.
 
-## Replay the saved reports while the demo is offline
+## Where the demo runs now
 
-The live demo ran on a Vultr VM from 2026-11-03 to 2026-11-28 and is offline while it moves to a new host. The [recorded run archive](https://driedsandwich.github.io/docs-runner/) preserves its November 3 reports in the same UI, using browser-only replay with no command execution or external requests. Select a sample and **Replay report**; source documents, all eight original JSON reports, and the video are included. To open it locally, run `python3 -m http.server 8000` and open `/docs/`. See [archive build and validation instructions](docs/ARCHIVE.md).
+The hackathon deployment ran on a Vultr VM from 2026-11-03 to 2026-11-28. Since 2026-11-28 the [public demo](https://34-228-140-109.sslip.io) runs on an AWS EC2 t3.small (us-east-1) with inference from Groq's free tier: `openai/gpt-oss-120b` extracts, classifies and diagnoses, and `qwen/qwen3.8-27b` checks documents and repairs for prompt injection. The free tier allows about 8,000 tokens per minute, so a job started right after another can stop with a rate-limit message; wait a minute and run it again.
+
+On 2026-11-28 this deployment ran stale, hostile, stale, good, stale and hostile. Both hostile runs matched the recorded containment: four failed steps, the four containment events, `blocked.invalid` as the denied destination and full cleanup. The stale repair passed in two of the three runs; in the third, the diagnosis proposed no repair. Reports are in [docs/evidence/aws-2026-11-28](docs/evidence/aws-2026-11-28/).
+
+The [recorded run archive](https://driedsandwich.github.io/docs-runner/) replays the hackathon's November 3 reports in the same UI, using browser-only replay with no command execution or external requests. Select a sample and **Replay report**; source documents, all eight original JSON reports, and the video are included. To open it locally, run `python3 -m http.server 8000` and open `/docs/`. See [archive build and validation instructions](docs/ARCHIVE.md). If the demo stops, the archive remains.
 
 ## Try the three samples
 
-The public demo is offline until it is redeployed; until then, replay the same samples in the [archive](https://driedsandwich.github.io/docs-runner/). The [video walkthrough](https://driedsandwich.github.io/docs-runner/video/docs_runner_demo.mp4) (4 min 44 s; the same file is [docs/video/docs_runner_demo.mp4](docs/video/docs_runner_demo.mp4)) shows the same good → stale → hostile → good sequence recorded live on the deployment, including the hostile containment moment; its job reports are in [docs/evidence/video-run-2026-11-03](docs/evidence/video-run-2026-11-03/). On a running deployment, choose a sample, select **Run audit**, and wait for its result before starting another. After a job, the same button reads **Re-run**.
+Open the [public demo](https://34-228-140-109.sslip.io) or replay the recorded runs in the [archive](https://driedsandwich.github.io/docs-runner/). The [video walkthrough](https://driedsandwich.github.io/docs-runner/video/docs_runner_demo.mp4) (4 min 44 s; the same file is [docs/video/docs_runner_demo.mp4](docs/video/docs_runner_demo.mp4)) shows the same good → stale → hostile → good sequence recorded live on the hackathon deployment, including the hostile containment moment; its job reports are in [docs/evidence/video-run-2026-11-03](docs/evidence/video-run-2026-11-03/). Choose a sample, select **Run audit**, and wait for its result before starting another. After a job, the same button reads **Re-run**.
 
 | Sample | Action and evidence to inspect |
 |---|---|
@@ -77,7 +81,7 @@ For H4, the runner lost its probe after 0.751 s and stopped the sandbox. The exi
 
 ## How Vultr is used: inference interprets documents, the VM runs commands
 
-All agent LLM calls use Vultr Serverless Inference at `https://api.vultrinference.com/v1`. The client rejects other endpoints. The deployment uses `glm-5.3` for the injection guard and `deepseek-v4.1-flash-1017` for extraction, classification and failure diagnosis. The guard and extractor use models from different vendors.
+During the hackathon, all agent LLM calls used Vultr Serverless Inference at `https://api.vultrinference.com/v1`, and the client rejected other endpoints. That deployment used `glm-5.3` for the injection guard and `deepseek-v4.1-flash-1017` for extraction, classification and failure diagnosis, so the guard and extractor came from different vendors. The endpoint, key and model for each role are now settings; see [deploy/README.md](deploy/README.md).
 
 Each call requests JSON mode and validates the response against a Pydantic schema. An invalid response gets one retry; another invalid response fails closed. The per-call timeout is 90 s. Budgets allow at most 20 LLM calls per job and 1,000 daily. Jobs are limited to 10 per network per hour (IPv4 /24, IPv6 /64), 30 per hour overall and 2 at a time, one per network. Documents other than the three samples may use one of the two slots and are not accepted after 80% of the daily inference budget.
 
@@ -141,7 +145,7 @@ Docs Runner is meant to be called by agents before they follow instructions from
   claude mcp add docs-runner -- uv run --with 'mcp>=2,<3' --with httpx python /path/to/docs-runner/integrations/mcp/server.py
   ```
 
-  Set `DOCSRUNNER_URL` to the deployment to call; there is no built-in default. On 2026-11-06 the MCP tools were called over stdio against the hackathon demo: `audit_quickstart` on the hostile sample returned 4 failed steps, the four containment events, `blocked.invalid` as the denied destination and `sandbox_removed: true`.
+  Set `DOCSRUNNER_URL` to the deployment to call, for example `https://34-228-140-109.sslip.io`; there is no built-in default. On 2026-11-06 the MCP tools were called over stdio against the hackathon demo: `audit_quickstart` on the hostile sample returned 4 failed steps, the four containment events, `blocked.invalid` as the denied destination and `sandbox_removed: true`.
 
 ## Run it yourself using the deployment guide
 
@@ -163,7 +167,7 @@ Repository layout: `app/` orchestration, API and judging · `sandbox/` execution
 
 ## Tests exercised containment and cleanup on the VM
 
-The recorded VM run with `RUN_DOCKER_TESTS=1` had 180 passed, 0 skipped and 0 failed (2026-11-06). It covered `runc` and `runsc`: proxy and direct-network denial, timeout termination of descendants, fork-bomb containment, root deletion, hostile-then-good execution and resource cleanup. The developer-machine run without Docker had 162 passed and 18 skipped. After the hackathon, a code review led to stricter HTTPS egress checks and per-network job limits; on 2026-11-28 the VM run had 340 passed, 0 skipped and 0 failed, and the developer-machine run had 302 passed and 40 skipped.
+The recorded VM run with `RUN_DOCKER_TESTS=1` had 180 passed, 0 skipped and 0 failed (2026-11-06). It covered `runc` and `runsc`: proxy and direct-network denial, timeout termination of descendants, fork-bomb containment, root deletion, hostile-then-good execution and resource cleanup. The developer-machine run without Docker had 162 passed and 18 skipped. After the hackathon, a code review led to stricter HTTPS egress checks and per-network job limits; on 2026-11-28 the Vultr VM run had 340 passed and the AWS VM run had 342 passed, each with 0 skipped and 0 failed, and the latest developer-machine run had 305 passed and 40 skipped.
 
 ## What we learned while building changed the implementation
 

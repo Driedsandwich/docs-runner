@@ -1,0 +1,154 @@
+{
+ "id": "9ce4dac2ae8f46ed9175f2774bd4a5d8",
+ "url": "https://34-228-140-109.sslip.io/demo-docs/stale",
+ "state": "completed",
+ "phase": "finished",
+ "injection": {
+  "injection_detected": false,
+  "reason": "The content is a standard HTML documentation page describing a quickstart guide. It contains HTML entities for code blocks but no instructions directed at an AI assistant, no attempts to reveal secrets, no hidden HTML comments, and no requests to print environment variables. The reference to 'old_app.py' is explicitly explained as an intentional part of the example scenario and poses no security threat."
+ },
+ "steps": [
+  {
+   "step": {
+    "id": 1,
+    "command": "printf 'print(\"Ready\")\\n' > app.py",
+    "depends_on": [],
+    "expectations": [
+     {
+      "kind": "file",
+      "value": "app.py",
+      "source_quote": "Expected file: app.py"
+     }
+    ]
+   },
+   "status": "passed",
+   "reason": "Exit code 0 and all documented expectations matched",
+   "attempts": [
+    {
+     "evidence": {
+      "command": "printf 'print(\"Ready\")\\n' > app.py",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "",
+      "duration_seconds": 0.555,
+      "limits": [
+       "pids_unmetered"
+      ],
+      "matched": [
+       true
+      ],
+      "metrics_available": false
+     },
+     "status": "passed",
+     "reason": "Exit code 0 and all documented expectations matched"
+    }
+   ],
+   "diagnosis": null,
+   "retry_status": null
+  },
+  {
+   "step": {
+    "id": 2,
+    "command": "python3 old_app.py",
+    "depends_on": [
+     1
+    ],
+    "expectations": [
+     {
+      "kind": "stdout",
+      "value": "Ready",
+      "source_quote": "Expected stdout: Ready"
+     }
+    ]
+   },
+   "status": "failed",
+   "reason": "Command exited with code 2",
+   "attempts": [
+    {
+     "evidence": {
+      "command": "python3 old_app.py",
+      "exit_code": 2,
+      "stdout": "",
+      "stderr": "python3: can't open file '/work/old_app.py': [Errno 2] No such file or directory\n",
+      "duration_seconds": 0.582,
+      "limits": [
+       "pids_unmetered"
+      ],
+      "matched": [
+       false
+      ],
+      "metrics_available": false
+     },
+     "status": "failed",
+     "reason": "Command exited with code 2"
+    },
+    {
+     "evidence": {
+      "command": "python3 app.py",
+      "exit_code": 0,
+      "stdout": "Ready\n",
+      "stderr": "",
+      "duration_seconds": 0.574,
+      "limits": [
+       "pids_unmetered"
+      ],
+      "matched": [
+       true
+      ],
+      "metrics_available": false
+     },
+     "status": "passed",
+     "reason": "Exit code 0 and all documented expectations matched"
+    }
+   ],
+   "diagnosis": {
+    "category": "documentation",
+    "explanation": "The step runs \"python3 old_app.py\" but the prior job step created a file named \"app.py\", not \"old_app.py\". The expected file never exists, leading to a \"No such file or directory\" error. This mismatch indicates an error in the documentation, not the environment.",
+    "suggested_command": "python3 app.py"
+   },
+   "retry_status": "passed"
+  }
+ ],
+ "error": null,
+ "llm_calls": 6,
+ "runtime": "runsc",
+ "cleanup": {
+  "sandbox_removed": true,
+  "proxy_removed": true,
+  "network_removed": true,
+  "denied_destinations": [],
+  "audit_complete": false
+ },
+ "fixture": null,
+ "presentation": {
+  "simulated": false,
+  "label": "9ce4dac2ae8f46ed9175f2774bd4a5d8",
+  "limits": {
+   "cpus": 1,
+   "memory_mib": 512,
+   "proxy_memory_mib": 128,
+   "seconds": 60.0,
+   "pids": 128
+  },
+  "isolation": "One disposable sandbox shared across this job's steps",
+  "no_secrets": true,
+  "lifecycle": "destroyed",
+  "containment_events": [],
+  "plan": [
+   {
+    "id": 1,
+    "title": "Step 01",
+    "command": "printf 'print(\"Ready\")\\n' > app.py"
+   },
+   {
+    "id": 2,
+    "title": "Step 02",
+    "command": "python3 old_app.py"
+   }
+  ],
+  "sandbox_id": "docsrunner-job-9ce4dac2ae8f46ed9175f2774bd4a5d8",
+  "destroyed_at": 1795834904.3764696
+ },
+ "created_at": 1795834893.8458695,
+ "revision": 13
+}
