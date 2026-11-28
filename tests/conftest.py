@@ -52,6 +52,10 @@ class FakeLLM:
         self.raw_seen = raw
         return Guard(injection_detected=self.injection and raw == "hidden injection", reason="Fixture detection")
 
+    async def guard_repair(self, command):
+        # Tests that replace guard() keep covering repairs.
+        return await self.guard(command)
+
     async def extract(self, body):
         self.calls += 1
         return self.plan

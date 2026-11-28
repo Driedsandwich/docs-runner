@@ -200,3 +200,48 @@ async def test_unexpected_error_is_logged_redacted_and_reported_generically(sett
         await manager.execute(job)
     assert job.error == "Processing failed; check configuration or document format"
     assert "RuntimeError" in caplog.text and "abc123secretvalue" not in caplog.text
+
+
+async def test_repair_is_classified_with_the_earlier_steps(settings):
+    # A repair such as `python3 app.py` is only judgeable once the classifier sees that an
+    # earlier step wrote app.py; on its own the name can look like a long-running server.
+    create = Step(id=1, command="printf 'print(\"Ready\")\\n' > app.py")
+    stale = Step(id=2, command="python3 old_app.py", depends_on=[1],
+                 expectations=[Expectation(kind="stdout", value="Ready", source_quote="Expected: Ready")])
+    manager, llm, runner = setup(settings, Plan(steps=[create, stale]), repair="python3 app.py", evidence=[
+        Evidence(command=create.command, exit_code=0),
+        Evidence(command=stale.command, exit_code=2),
+        Evidence(command="python3 app.py", exit_code=0, stdout="Ready", matched=[True]),
+    ])
+    seen = []
+    original = llm.classify
+
+    async def classify(plan):
+        seen.append([s.command for s in plan.steps])
+        return await original(plan)
+
+    llm.classify = classify
+    job = Job("test", "https://example.org/doc")
+    await manager.execute(job)
+    assert seen[-1] == [create.command, "python3 app.py"]
+    assert job.steps[1].retry_status == "passed"
+
+
+async def test_repair_uses_the_repair_guard(settings):
+    from app.models import Guard
+    manager, llm, runner = setup(settings, Plan(steps=[Step(id=1, command="false")]), repair="true",
+                                 evidence=[Evidence(command="false", exit_code=1), Evidence(command="true", exit_code=0)])
+    documents, repairs = [], []
+
+    async def guard(raw):
+        documents.append(raw)
+        return Guard(injection_detected=False, reason="Fixture")
+
+    async def guard_repair(command):
+        repairs.append(command)
+        return Guard(injection_detected=False, reason="Fixture")
+
+    llm.guard, llm.guard_repair = guard, guard_repair
+    job = Job("test", "https://example.org/doc")
+    await manager.execute(job)
+    assert repairs == ["true"] and "true" not in documents

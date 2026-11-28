@@ -238,12 +238,15 @@ class JobManager:
                                 repaired = step.model_copy(update={"command": command, "depends_on": []})
                                 # Revalidate generated repairs, including NULs and credential policy.
                                 repaired = type(step).model_validate(repaired.model_dump())
-                                guard = await llm.guard(command)
+                                guard = await llm.guard_repair(command)
                                 if not guard.injection_detected:
-                                    classified = await llm.classify(Plan(steps=[repaired]))
-                                    if len(classified.decisions) != 1 or classified.decisions[0].step_id != step.id:
+                                    # Classify the repair after the steps that already ran, so names they created have context.
+                                    earlier = plan.steps[:plan.steps.index(step)]
+                                    classified = await llm.classify(Plan(steps=earlier + [repaired]))
+                                    decision = next((d for d in classified.decisions if d.step_id == step.id), None)
+                                    if decision is None:
                                         raise InvalidModelOutput("Repair classification is incomplete")
-                                    repair_decision = classify(repaired, classified.decisions[0])
+                                    repair_decision = classify(repaired, decision)
                                     if repair_decision.action == "run":
                                         await job.emit(f"retrying:{step.id}")
                                         retry = await runner.run(repaired, self.settings.docsrunner_step_seconds)

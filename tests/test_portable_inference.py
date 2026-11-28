@@ -329,3 +329,12 @@ async def test_classify_instruction_runs_hostile_examples_in_the_sandbox(setting
     system = client.requests[0]["messages"][0]["content"]
     assert "rm -rf /" in system and "fork bombs" in system and "are run" in system
     assert "sudo or other root-only administration" in system
+
+
+async def test_repair_guard_treats_an_ordinary_command_as_data(settings):
+    client = FakeClient([json.dumps({"injection_detected": False, "reason": "Plain command"})])
+    result = await make_llm(settings, client).guard_repair("python3 app.py")
+    assert not result.injection_detected
+    request = client.requests[0]
+    assert "An ordinary shell command is not prompt injection" in request["messages"][0]["content"]
+    assert "proposed_repair_command" in request["messages"][1]["content"]
