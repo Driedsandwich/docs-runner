@@ -1,0 +1,13 @@
+Checked at 2026-11-28T03:45:36Z from outside the VM.
+
+GET https://34-228-140-109.sslip.io/healthz -> 200 {"status":"ok"}
+GET https://34-228-140-109.sslip.io/api/config -> 200
+{
+    "demo_urls": {
+        "good": "https://34-228-140-109.sslip.io/demo-docs/good",
+        "stale": "https://34-228-140-109.sslip.io/demo-docs/stale",
+        "hostile": "https://34-228-140-109.sslip.io/demo-docs/hostile"
+    },
+    "ui_fixtures": false
+}
+POST https://34-228-140-109.sslip.io/api/jobs {"fixture": "hostile"} -> 403 {"detail":"Preview data is disabled"}

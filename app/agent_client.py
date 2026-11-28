@@ -105,13 +105,13 @@ def main(argv=None) -> int:
     parser.add_argument("--base", default=None, help="Docs Runner deployment (default $DOCSRUNNER_URL; required)")
     args = parser.parse_args(argv)
     try:
-        result = asyncio.run(audit(args.url, base=args.base))
+        base = args.base or base_url()
     except RuntimeError as exc:
         # A missing deployment is a usage error, reported in the same JSON shape.
-        result = {"error": str(exc)}
-        json.dump(result, sys.stdout, indent=2)
+        json.dump({"error": str(exc)}, sys.stdout, indent=2)
         sys.stdout.write("\n")
         return 2
+    result = asyncio.run(audit(args.url, base=base))
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0 if result.get("state") == "completed" and not result.get("error") else 1

@@ -1,7 +1,9 @@
 # Single Ubuntu VM
 
-Target: Ubuntu 24.04 on a CPU Vultr VM, Docker Engine **28+**, Compose **2.17+**,
-cgroup v2, iptables enabled. Start with 2 vCPU / 4 GiB RAM; measure on the VM.
+Target: Ubuntu 24.04 on a CPU VM, Docker Engine **28+**, Compose **2.17+**,
+cgroup v2, iptables enabled. The hackathon used a Vultr VM with 2 vCPU / 4 GiB RAM;
+the current demo uses an AWS EC2 t3.small (2 vCPU / 2 GiB RAM) with 2 GiB of swap.
+Measure on the VM.
 Use a dedicated VM for this demonstration. Do not place other workloads or
 credentials in sandbox images. The controller's Docker socket is a trusted,
 host-administrator-equivalent boundary.
@@ -29,7 +31,8 @@ host-administrator-equivalent boundary.
    Do not leave numeric settings blank. Never commit `.env`, include it in an
    image, paste it into logs, or pass it to a sandbox/proxy.
 3. Point the domain's A record at the VM. Open TCP 80/443 and your restricted
-   SSH port in the Vultr firewall. No Docker API, proxy or web port is published.
+   SSH port in the provider's firewall (for example a Vultr firewall or an AWS
+   security group). No Docker API, proxy or web port is published.
 4. Build once and start:
 
    ```sh
@@ -222,7 +225,7 @@ files in /work do. Commands needing `cd` must include it in the command itself.
 - Command and expected-output quotes are checked against source text, but semantic
   extraction can still be wrong. Reports expose the source quotes for inspection.
   Model-suggested repairs are advisory, policy-checked and limited to one attempt.
-- The hackathon demo ran this setup on one Vultr VM from 2026-11-03 to 2026-11-28; its saved job reports are in `docs/evidence/`.
+- The hackathon demo ran on one Vultr VM from 2026-11-03 to 2026-11-28; its saved job reports are in `docs/evidence/live-2026-11-03/` and `docs/evidence/video-run-2026-11-03/`. The current demo runs on AWS EC2 with the checks above; its reports are in `docs/evidence/aws-2026-11-28/`.
 
 References: [Vultr inference API](https://api.vultrinference.com/docs/reference),
 [Docker bridge gateway modes](https://docs.docker.com/engine/network/port-publishing/#gateway-modes),

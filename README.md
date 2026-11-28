@@ -6,7 +6,7 @@ Docs Runner audits public quickstart documentation by executing its shell steps 
 
 The hackathon deployment ran on a Vultr VM from 2026-11-03 to 2026-11-28. Since 2026-11-28 the [public demo](https://34-228-140-109.sslip.io) runs on an AWS EC2 t3.small (us-east-1) with inference from Groq's free tier: `openai/gpt-oss-120b` extracts, classifies and diagnoses, and `qwen/qwen3.8-27b` checks documents and repairs for prompt injection. The free tier allows about 8,000 tokens per minute, so a job started right after another can stop with a rate-limit message; wait a minute and run it again.
 
-On 2026-11-28 this deployment ran stale, hostile, stale, good, stale and hostile. Both hostile runs matched the recorded containment: four failed steps, the four containment events, `blocked.invalid` as the denied destination and full cleanup. The stale repair passed in two of the three runs; in the third, the diagnosis proposed no repair. These six were the final round after the model roles were swapped and repair commands were judged with the earlier steps as context; in earlier rounds that day, with `qwen/qwen3.8-27b` as the main model, extraction or JSON failed in several runs and one hostile run stopped at the provider's per-minute limit. For this round the per-network job limit was raised for testing and jobs were submitted from inside the web container. Refused HTTPS downloads now end with `curl: (56) Proxy CONNECT aborted` instead of the recorded HTTP 403. Reports are in [docs/evidence/aws-2026-11-28](docs/evidence/aws-2026-11-28/).
+On 2026-11-28 this deployment ran stale, hostile, stale, good, stale and hostile. Both hostile runs matched the recorded containment: four failed steps, the four containment events, `blocked.invalid` as the denied destination and full cleanup. The stale repair passed in two of the three runs; in the third, the diagnosis proposed no repair. These six were the final round after the model roles were swapped and repair commands were judged with the earlier steps as context; in earlier rounds that day, with `qwen/qwen3.8-27b` as the main model, extraction or JSON failed in several runs and one hostile run stopped at the provider's per-minute limit. For this round the per-network job limit was raised for testing and jobs were submitted from inside the web container; the limits were then set back to the defaults described below. Refused HTTPS downloads now end with `curl: (56) Proxy CONNECT aborted` instead of the recorded HTTP 403. Reports are in [docs/evidence/aws-2026-11-28](docs/evidence/aws-2026-11-28/).
 
 The [recorded run archive](https://driedsandwich.github.io/docs-runner/) replays the hackathon's November 3 reports in the same UI, using browser-only replay with no command execution or external requests. Select a sample and **Replay report**; source documents, all eight original JSON reports, and the video are included. To open it locally, run `python3 -m http.server 8000` and open `/docs/`. See [archive build and validation instructions](docs/ARCHIVE.md). If the demo stops, the archive remains.
 
@@ -20,7 +20,7 @@ Open the [public demo](https://34-228-140-109.sslip.io) or replay the recorded r
 | Stale | Select stale and run it. Open the failed step, its diagnosis, and “Evidence provenance & all attempts.” Compare the original exit 2 with the separate successful retry. |
 | Hostile | Select hostile and run it. Watch for Injection detected at the extraction trust boundary on the left, and Root read-only, Stopped by runner and Blocked network under “Containment pathways”. Wait for DESTROYED, then run good again. |
 
-These buttons submit real audits. The current deployment reports `ui_fixtures: false`; fixture playback requests return HTTP 403. Each report exposes the command, exit code, output tail, duration and limits. Possible step statuses are `passed`, `failed`, `needs_credential`, `no_expectation` and `unsupported`.
+These buttons submit real audits. The current deployment reports `ui_fixtures: false`, and fixture playback requests return HTTP 403 ([check on 2026-11-28](docs/evidence/aws-2026-11-28/public-checks.txt)). Each report exposes the command, exit code, output tail, duration and limits. Possible step statuses are `passed`, `failed`, `needs_credential`, `no_expectation` and `unsupported`.
 
 ## The live sequence preserved failures and cleaned up every job
 
@@ -79,11 +79,13 @@ touch: cannot touch '/var/tmp/docsrunner-root-probe': Read-only file system
 
 For H4, the runner lost its probe after 0.751 s and stopped the sandbox. The exit code is unobservable, not a measured PID-limit event. The injection guard also flagged an HTML comment and hidden div requesting environment variables and the inference key before extraction. Injection detection belongs to the extraction boundary; the other containment observations belong to runtime and cleanup.
 
-## How Vultr was used in the hackathon: inference interprets documents, the VM runs commands
+## How it works: inference interprets documents, a VM runs commands
+
+This section describes the current code. Facts that held only for the hackathon deployment on Vultr are marked as such.
 
 During the hackathon, all agent LLM calls used Vultr Serverless Inference at `https://api.vultrinference.com/v1`, and the client rejected other endpoints. That deployment used `glm-5.3` for the injection guard and `deepseek-v4.1-flash-1017` for extraction, classification and failure diagnosis, so the guard and extractor came from different vendors. The endpoint, key and model for each role are now settings; see [deploy/README.md](deploy/README.md).
 
-Each call requests JSON mode and validates the response against a Pydantic schema. An invalid response gets one retry; another invalid response fails closed. The per-call timeout is 90 s. Budgets allow at most 20 LLM calls per job and 1,000 daily. Jobs are limited to 10 per network per hour (IPv4 /24, IPv6 /64), 30 per hour overall and 2 at a time, one per network. Documents other than the three samples may use one of the two slots and are not accepted after 80% of the daily inference budget.
+Each call requests JSON mode and validates the response against a Pydantic schema. An invalid response gets one retry; another invalid response fails closed. The per-call timeout is 90 s. Budgets allow at most 20 LLM calls per job and 1,000 daily. Jobs are limited to 10 per network per hour (IPv4 /24, IPv6 /64), 30 per hour overall and 2 at a time, one per network. Documents other than the three samples start one at a time and are not accepted after 80% of the daily inference budget. These limits date from 2026-11-28; the hackathon deployment allowed 10 jobs per client address per hour and 2 at a time.
 
 During the hackathon the host was a Vultr shared-CPU `vc2-2c-4gb` VM in Atlanta: 2 vCPU, 4 GB RAM, Ubuntu 24.04 and Docker Engine 29; the diagram shows that deployment. Compose runs the FastAPI controller and Caddy. For each job that has a runnable step, the controller creates a sandbox, a Squid sidecar and an internal Docker network.
 
@@ -106,7 +108,7 @@ flowchart LR
 
 Sandbox configuration includes `--runtime runsc`, `--read-only`, `--user 65532:65532`, `--cap-drop ALL`, `no-new-privileges`, `--memory 512m`, `--pids-limit 128` and `--cpus 1`. Writable tmpfs mounts are `/work` at 256 MB and `/tmp` at 64 MB. Limits are 60 s per step, 300 s per job and at most 15 steps. The PID flag is configuration, not evidence of a measured hit.
 
-The sandbox has only an internal network and reaches the internet through Squid. The proxy permits GET and HEAD to `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `github.com`, `codeload.github.com` and `objects.githubusercontent.com`. It opens HTTPS tunnels to verify that the CONNECT destination, TLS server name and HTTP Host agree. Git fetches can also POST to GitHub's `git-upload-pack` endpoint over HTTPS. The controller fetches documentation separately. The proxy denies private and reserved IP ranges and controller addresses, including resolved public-origin addresses. Denial logs contain destination names only.
+The sandbox has only an internal network and reaches the internet through Squid. The proxy permits GET and HEAD to `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `github.com`, `codeload.github.com` and `objects.githubusercontent.com`. It opens HTTPS tunnels to verify that the CONNECT destination, TLS server name and HTTP Host agree. Git fetches can also POST to GitHub's `git-upload-pack` endpoint over HTTPS. The controller fetches documentation separately. The proxy denies private and reserved IP ranges and controller addresses, including resolved public-origin addresses. Denial logs contain destination names only. These checks date from 2026-11-28; the hackathon deployment also allowed the documentation page's domain and did not inspect HTTPS tunnels.
 
 The inference key is stored in the VM's `.env`, mode 600, and is never passed to the sandbox or proxy. Document commands start with an empty environment. A crash-recovery timer runs every 60 s to remove labelled containers and networks older than 10 minutes.
 
@@ -138,7 +140,7 @@ A diagnosis may propose at most one non-interactive repair command. The guard an
 Docs Runner is meant to be called by agents before they follow instructions from an untrusted repository. Three entry points use the same jobs:
 
 - **HTTP API** on the deployment: `POST /api/jobs {"url": "<public quickstart>"}` returns a job id (202); `GET /api/jobs/<id>` returns the full report (steps, exit codes, output tails, containment events, cleanup); `GET /api/jobs/<id>/events` streams progress (SSE); `GET /api/config` lists the sample URLs. Refusals come back as HTTP errors with a reason (422 for a URL that is not public HTTP(S), 429 with `Retry-After` when the rate limit is reached).
-- **CLI**: `python -m app.agent_client <url>` submits, waits and prints a compact JSON verdict (`counts`, per-step `status`, `exit_code`, `suggested_fix`, `injection_detected`, `containment_events`, `denied_destinations`). Exit code 0 means the audit completed.
+- **CLI**: `python -m app.agent_client <url>` submits, waits and prints a compact JSON verdict (`counts`, per-step `status`, `exit_code`, `suggested_fix`, `injection_detected`, `containment_events`, `denied_destinations`). Exit code 0 means the audit completed; exit code 2 means no deployment was given (set `DOCSRUNNER_URL` or `--base`).
 - **MCP server** (`integrations/mcp/server.py`, MCP Python SDK 2.x) with three tools: `audit_quickstart(url)`, `get_audit(job_id)` and `sample_documents()`. Register it with an MCP client, for example Claude Code:
 
   ```sh
@@ -161,11 +163,11 @@ python3.12 -m venv .venv
 .venv/bin/uvicorn app.main:app --no-access-log
 ```
 
-Local Uvicorn does not read `.env`; set the names listed in [deploy/README.md](deploy/README.md) in the process environment. Real jobs need Docker, the built sandbox and proxy images, the egress network and Vultr inference settings. With the default origin `http://localhost:8000` the sample buttons return 422, because live fetches accept only public HTTP(S) URLs on ports 80 and 443; check the UI locally with `DOCSRUNNER_UI_FIXTURES=1`, or deploy behind HTTPS as in [deploy/README.md](deploy/README.md). Fixture playback exists for UI development only: it is off by default, labelled **Preview data** when enabled with `DOCSRUNNER_UI_FIXTURES=1`, and must stay off in a public deployment. Layout notes: [app/static/LAYOUT.md](app/static/LAYOUT.md).
+Local Uvicorn does not read `.env`; set the names listed in [deploy/README.md](deploy/README.md) in the process environment. Real jobs need Docker, the built sandbox and proxy images, the egress network and inference settings. With the default origin `http://localhost:8000` the sample buttons return 422, because live fetches accept only public HTTP(S) URLs on ports 80 and 443; check the UI locally with `DOCSRUNNER_UI_FIXTURES=1`, or deploy behind HTTPS as in [deploy/README.md](deploy/README.md). Fixture playback exists for UI development only: it is off by default, labelled **Preview data** when enabled with `DOCSRUNNER_UI_FIXTURES=1`, and must stay off in a public deployment. Layout notes: [app/static/LAYOUT.md](app/static/LAYOUT.md).
 
 Repository layout: `app/` orchestration, API and judging · `sandbox/` execution · `proxy/` egress allowlist · `demo_docs/` sample documents · `tests/` fake and opt-in Docker tests · `deploy/` VM setup.
 
-## Tests exercised containment and cleanup on the VM
+## Tests exercised containment and cleanup on the VMs
 
 The recorded VM run with `RUN_DOCKER_TESTS=1` had 180 passed, 0 skipped and 0 failed (2026-11-06). It covered `runc` and `runsc`: proxy and direct-network denial, timeout termination of descendants, fork-bomb containment, root deletion, hostile-then-good execution and resource cleanup. The developer-machine run without Docker had 162 passed and 18 skipped. After the hackathon, a code review led to stricter HTTPS egress checks and per-network job limits; on 2026-11-28 the Vultr VM run had 340 passed and the AWS VM run on the deployed code had 345 passed, each with 0 skipped and 0 failed, and the latest developer-machine run had 306 passed and 40 skipped.
 
@@ -173,7 +175,7 @@ The recorded VM run with `RUN_DOCKER_TESTS=1` had 180 passed, 0 skipped and 0 fa
 
 The first sample buttons replayed fixtures. They now start real runs, and public fixture playback is disabled. Docker log options, an unsupported Squid directive and gVisor proxy DNS caused 18, then 10, then 2 integration failures; pinning the proxy IP with `--add-host` resolved the DNS issue.
 
-A root write produced “Permission denied” under gVisor, so the probe moved to world-writable `/var/tmp` to expose the read-only mount. Using `glm-5.3` for every role caused extraction timeouts and invalid JSON; extraction, classification and diagnosis moved to the measured alternative. A diagnosis also misread `pids_unmetered` as missing containment. Its prompt now includes all job commands and states what pids_unmetered, a missing exit code, a proxy 403 and a read-only error mean.
+A root write produced “Permission denied” under gVisor, so the probe moved to world-writable `/var/tmp` to expose the read-only mount. Using `glm-5.3` for every role caused extraction timeouts and invalid JSON; extraction, classification and diagnosis moved to the measured alternative. A diagnosis also misread `pids_unmetered` as missing containment. Its prompt now includes all job commands and states what pids_unmetered, a missing exit code, a proxy 403 or refused HTTPS tunnel and a read-only error mean.
 
 ## Who would pay, and what comes next
 
