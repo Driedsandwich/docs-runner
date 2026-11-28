@@ -56,3 +56,11 @@ def test_base_url_has_no_built_in_deployment(monkeypatch):
         agent_client.base_url()
     monkeypatch.setenv("DOCSRUNNER_URL", "https://docs-runner.example/ ")
     assert agent_client.base_url() == "https://docs-runner.example"
+
+
+def test_cli_without_a_deployment_prints_a_json_error(monkeypatch, capsys):
+    import json
+    from app import agent_client
+    monkeypatch.delenv("DOCSRUNNER_URL", raising=False)
+    assert agent_client.main(["https://example.org/quickstart"]) == 2
+    assert "DOCSRUNNER_URL" in json.loads(capsys.readouterr().out)["error"]

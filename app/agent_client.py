@@ -104,7 +104,14 @@ def main(argv=None) -> int:
     parser.add_argument("url", help="public README or quickstart URL (http/https, ports 80/443)")
     parser.add_argument("--base", default=None, help="Docs Runner deployment (default $DOCSRUNNER_URL; required)")
     args = parser.parse_args(argv)
-    result = asyncio.run(audit(args.url, base=args.base))
+    try:
+        result = asyncio.run(audit(args.url, base=args.base))
+    except RuntimeError as exc:
+        # A missing deployment is a usage error, reported in the same JSON shape.
+        result = {"error": str(exc)}
+        json.dump(result, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 2
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0 if result.get("state") == "completed" and not result.get("error") else 1

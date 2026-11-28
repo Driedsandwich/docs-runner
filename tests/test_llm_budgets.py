@@ -91,7 +91,8 @@ def test_rate_limit_does_not_store_client_address(settings):
         store.client("192.0.2.10")
     store.client("198.51.100.11")
     with store.connect() as db:
-        assert "192.0.2." not in repr(db.execute("SELECT * FROM counters").fetchall())
+        stored = repr(db.execute("SELECT * FROM counters").fetchall())
+        assert "192.0.2." not in stored and "198.51.100." not in stored
 
 
 def test_non_vultr_public_https_endpoint_accepted():

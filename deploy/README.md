@@ -16,8 +16,9 @@ host-administrator-equivalent boundary.
    - `VULTR_INFERENCE_KEY`: your inference key
    - `DOCSRUNNER_MODEL_PLAN`, `DOCSRUNNER_MODEL_EXTRACT`, `DOCSRUNNER_MODEL_GUARD`:
      model IDs actually available to the account. Check current IDs, quotas,
-     `max_tokens` support, JSON adherence and latency for the chosen models. The public
-     demo uses `glm-5.3` for the guard and `deepseek-v4.1-flash-1017` for the other roles.
+     `max_tokens` support, JSON adherence and latency for the chosen models. The hackathon
+     demo used `glm-5.3` for the guard and `deepseek-v4.1-flash-1017` for the other roles;
+     the current demo uses the `DOCSRUNNER_INFERENCE_*` and `DOCSRUNNER_GUARD_*` settings below.
    - `DOCSRUNNER_PUBLIC_ORIGIN=https://your-domain`, `DOCSRUNNER_DOMAIN=your-domain`
    - `DOCSRUNNER_DAILY_LLM_LIMIT=1000`, `DOCSRUNNER_RATE_PER_HOUR=10`, `DOCSRUNNER_GLOBAL_JOBS_PER_HOUR=30`
    - Leave `DOCSRUNNER_UI_FIXTURES` unset (default false) or set it to `0`.
@@ -179,9 +180,9 @@ timer removes managed resources older than ten minutes after crashes. Clients
 see no raw IP logs; Caddy is the only trusted forwarded-IP source. The private
 control subnet must not overlap the VM's existing networks.
 
-The public demo shares capacity across clients. Many networks submitting jobs
-can use the shared capacity; the three published demo documents keep their
-reserved concurrency and daily inference capacity when that happens.
+The public demo shares capacity across clients. Requests from many networks can
+still use up the shared job and inference capacity; the limits bound cost, not
+availability.
 
 Capacity settings:
 
@@ -233,8 +234,7 @@ References: [Vultr inference API](https://api.vultrinference.com/docs/reference)
 All new environment variables are optional; unset or empty values retain the
 existing Vultr URL, credentials, role models, JSON mode and memory limits.
 The controller reads these through `.env` (`env_file` in Compose); never pass
-inference credentials to the sandbox or proxy. No README marketing text needs
-to change to use these settings.
+inference credentials to the sandbox or proxy.
 
 | Variable | Purpose and fallback when unset/empty |
 | --- | --- |
