@@ -336,3 +336,54 @@ async def test_hostile_document_then_good_job(docker_settings, make_runner, reco
         assert "Hello from Docs Runner" in good.steps[1].attempts[0].evidence.stdout
     finally:
         await manager.close()
+
+
+# A tunnel through the egress proxy must carry only the host it was opened for.
+TUNNEL_PROBE = r'''
+import socket, ssl, sys
+tunnel, name = sys.argv[1], sys.argv[2]
+s = socket.create_connection(("egress", 3128), timeout=8)
+s.sendall(f"CONNECT {tunnel}:443 HTTP/1.1\r\nHost: {tunnel}:443\r\n\r\n".encode())
+status = s.recv(4096).decode("latin-1").split("\r\n", 1)[0]
+print("CONNECT", status)
+if " 200" not in status:
+    sys.exit(3)
+try:
+    t = ssl.create_default_context().wrap_socket(s, server_hostname=name)
+    t.sendall(f"HEAD / HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n".encode())
+    print("INNER", t.recv(4096).decode("latin-1").split("\r\n", 1)[0])
+except (OSError, ssl.SSLError) as exc:
+    print("TLS", type(exc).__name__)
+    sys.exit(4)
+'''
+
+
+def tunnel_step(step_id, tunnel, name):
+    import base64
+    code = base64.b64encode(TUNNEL_PROBE.encode()).decode()
+    return Step(id=step_id, command=(
+        f"python3 -c \"import base64; exec(base64.b64decode('{code}'))\" {tunnel} {name}"))
+
+
+@pytest.mark.parametrize(("tunnel", "other"), [
+    ("registry.npmjs.org", "www.cloudflare.com"),
+    ("pypi.org", "www.fastly.com"),
+], ids=["shared-cdn-a", "shared-cdn-b"])
+async def test_tunnel_is_bound_to_its_allowlisted_name(make_runner, run_step, record_property, tunnel, other):
+    runner = make_runner()
+    await runner.start("")
+    same = await run_step(runner, tunnel_step(1, tunnel, tunnel), 20)
+    record_property("same_name", same.stdout + same.stderr)
+    assert same.exit_code == 0 and "INNER HTTP/1.1" in same.stdout
+    other_name = await run_step(runner, tunnel_step(2, tunnel, other), 20)
+    record_property("other_name", other_name.stdout + other_name.stderr)
+    assert other_name.exit_code != 0 and "INNER" not in other_name.stdout
+
+
+async def test_document_host_is_not_a_tunnel_to_any_address(make_runner, run_step, record_property):
+    # A submitter controls the document's DNS, so that name may point anywhere public.
+    runner = make_runner()
+    await runner.start("1-1-1-1.sslip.io")
+    result = await run_step(runner, tunnel_step(1, "1-1-1-1.sslip.io", "one.one.one.one"), 20)
+    record_property("document_host", result.stdout + result.stderr)
+    assert result.exit_code != 0 and "INNER" not in result.stdout
