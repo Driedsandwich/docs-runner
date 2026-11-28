@@ -64,3 +64,16 @@ def test_cli_without_a_deployment_prints_a_json_error(monkeypatch, capsys):
     monkeypatch.delenv("DOCSRUNNER_URL", raising=False)
     assert agent_client.main(["https://example.org/quickstart"]) == 2
     assert "DOCSRUNNER_URL" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_cli_does_not_report_other_runtime_errors_as_a_missing_deployment(monkeypatch):
+    import pytest
+    from app import agent_client
+
+    async def broken(url, base=None):
+        raise RuntimeError("client closed")
+
+    monkeypatch.setenv("DOCSRUNNER_URL", "https://docs-runner.example")
+    monkeypatch.setattr(agent_client, "audit", broken)
+    with pytest.raises(RuntimeError, match="client closed"):
+        agent_client.main(["https://example.org/quickstart"])

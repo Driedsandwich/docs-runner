@@ -234,8 +234,12 @@ References: [Vultr inference API](https://api.vultrinference.com/docs/reference)
 
 ## Portable inference and memory settings
 
-All new environment variables are optional; unset or empty values retain the
-existing Vultr URL, credentials, role models, JSON mode and memory limits.
+All new environment variables are optional; unset or empty values keep the
+code defaults: the Vultr URL and role models used during the hackathon, the
+legacy credential names, JSON mode and memory limits. The current demo sets
+`DOCSRUNNER_INFERENCE_BASE_URL=https://api.groq.com/openai/v1`,
+`DOCSRUNNER_INFERENCE_MODEL=openai/gpt-oss-120b` and
+`DOCSRUNNER_GUARD_MODEL=qwen/qwen3.8-27b`, with its key in `DOCSRUNNER_INFERENCE_KEY`.
 The controller reads these through `.env` (`env_file` in Compose); never pass
 inference credentials to the sandbox or proxy.
 
