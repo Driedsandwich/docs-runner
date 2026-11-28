@@ -42,6 +42,7 @@ class Job:
     events: list[dict] = field(default_factory=list)
     fixture: str | None = None
     presentation: dict = field(default_factory=dict)
+    network_key: str | None = field(default=None, repr=False)
     changed: asyncio.Condition = field(default_factory=asyncio.Condition)
 
     def public(self, secret="", *, data=None):
@@ -98,7 +99,8 @@ class Job:
 class JobManager:
     def __init__(self, settings: Settings, *, fetcher=None, llm_factory=None, runner_factory=None):
         self.settings = settings
-        self.budgets = BudgetStore(settings.docsrunner_db, settings.docsrunner_daily_llm_limit, settings.docsrunner_rate_per_hour)
+        self.budgets = BudgetStore(settings.docsrunner_db, settings.docsrunner_daily_llm_limit,
+                                   settings.docsrunner_rate_per_hour, settings.docsrunner_global_jobs_per_hour)
         self.fetcher = fetcher or Fetcher(settings.docsrunner_public_origin)
         self.llm_factory = llm_factory or (lambda: LLM(settings, self.budgets))
         self.runner_factory = runner_factory or (lambda job_id: DockerRunner(job_id, settings))
@@ -111,14 +113,24 @@ class JobManager:
         if fixture and not self.settings.docsrunner_ui_fixtures:
             raise ValueError("Preview data is disabled")
         async with self.lock:
-            if len(self.tasks) >= 2:
+            active = [self.jobs[job_id] for job_id, task in self.tasks.items()
+                      if not task.done() and job_id in self.jobs]
+            is_demo = self.is_demo_url(url)
+            network_key = self.budgets.client_key(address)
+            if len(active) >= 2:
                 raise Busy("Two jobs are already running")
-            self.budgets.client(address)
+            if any(job.network_key == network_key for job in active):
+                raise Busy("Two jobs are already running")
+            if not is_demo and any(not self.is_demo_url(job.url) for job in active):
+                raise Busy("Two jobs are already running")
+            if not is_demo and self.budgets.llm_count() >= (self.settings.docsrunner_daily_llm_limit * 4) // 5:
+                raise BudgetExceeded("Daily inference budget reserved for demos")
+            self.budgets.job_budgets(address)
             now = time.time()
             for job_id, job in list(self.jobs.items()):
                 if job_id not in self.tasks and (now - job.created_at > 3600 or len(self.jobs) >= 200):
                     del self.jobs[job_id]
-            job = Job(uuid.uuid4().hex, url, fixture=fixture)
+            job = Job(uuid.uuid4().hex, url, fixture=fixture, network_key=network_key)
             if fixture:
                 from app.fixtures import prepare
                 prepare(job, f"R-{self.fixture_sequence}")
@@ -128,6 +140,10 @@ class JobManager:
             self.tasks[job.id] = task
             task.add_done_callback(lambda _: self.tasks.pop(job.id, None))
             return job
+
+    def is_demo_url(self, url: str) -> bool:
+        origin = self.settings.docsrunner_public_origin.rstrip("/")
+        return url in {f"{origin}/demo-docs/{name}" for name in ("good", "stale", "hostile")}
 
     async def execute_fixture(self, job: Job, continuation=False):
         from app.fixtures import playback, prepare

@@ -19,7 +19,7 @@ host-administrator-equivalent boundary.
      `max_tokens` support, JSON adherence and latency for the chosen models. The public
      demo uses `glm-5.3` for the guard and `deepseek-v4.1-flash-1017` for the other roles.
    - `DOCSRUNNER_PUBLIC_ORIGIN=https://your-domain`, `DOCSRUNNER_DOMAIN=your-domain`
-   - `DOCSRUNNER_DAILY_LLM_LIMIT=1000`, `DOCSRUNNER_RATE_PER_HOUR=10`
+   - `DOCSRUNNER_DAILY_LLM_LIMIT=1000`, `DOCSRUNNER_RATE_PER_HOUR=10`, `DOCSRUNNER_GLOBAL_JOBS_PER_HOUR=30`
    - Leave `DOCSRUNNER_UI_FIXTURES` unset (default false) or set it to `0`.
    Compose requires `DOCSRUNNER_PUBLIC_ORIGIN` explicitly and passes it to the
    controller. It must match the address served by Caddy, without a path or a
@@ -170,11 +170,19 @@ temporary sentinel and verify the absence of bind mounts; they are not a proof
 against every possible container escape.
 
 Use a single Uvicorn worker. Active jobs/reports/SSE live in memory (1 hour,
-maximum 200 reports); daily UTC LLM and per-client hourly counters persist in
+maximum 200 reports); daily UTC LLM and hourly network/global job counters persist in
 the `budgets` volume. A restart loses reports but does not reset budgets. The
 timer removes managed resources older than ten minutes after crashes. Clients
 see no raw IP logs; Caddy is the only trusted forwarded-IP source. The private
 control subnet must not overlap the VM's existing networks.
+
+The public demo shares capacity across clients. Many networks submitting jobs
+can use the shared capacity; the three published demo documents keep their
+reserved concurrency and daily inference capacity when that happens.
+
+Capacity settings:
+
+- `DOCSRUNNER_GLOBAL_JOBS_PER_HOUR`: maximum accepted jobs per UTC hour across all clients; default `30`, integer >= `1`.
 
 The 300-second work deadline covers fetch/model/execution; bounded cleanup runs
 after that deadline. Step timeout kills the entire sandbox, so remaining steps

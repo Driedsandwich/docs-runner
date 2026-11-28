@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     docsrunner_ui_fixtures: bool = False
     docsrunner_daily_llm_limit: int = Field(1000, ge=1)
     docsrunner_rate_per_hour: int = Field(10, ge=1)
+    docsrunner_global_jobs_per_hour: int = Field(30, ge=1)
     docsrunner_db: str = "data/budgets.sqlite3"
     docsrunner_sandbox_image: str = "docsrunner-sandbox:local"
     docsrunner_proxy_image: str = "docsrunner-proxy:local"

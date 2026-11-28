@@ -110,7 +110,7 @@ async def test_classification_must_cover_steps(settings):
 async def test_two_concurrent_jobs_and_shutdown_cleanup(settings):
     manager, _, runner = setup(settings, Plan(steps=[Step(id=1, command="sleep 1")]), delay=1)
     await manager.submit("https://example.org/doc", "client")
-    await manager.submit("https://example.org/doc", "client")
+    await manager.submit("http://localhost:8000/demo-docs/good", "198.51.100.1")
     with pytest.raises(Busy):
         await manager.submit("https://example.org/doc", "client")
     await asyncio.sleep(0.01)

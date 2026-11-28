@@ -89,7 +89,7 @@ def test_rate_limit_does_not_store_client_address(settings):
         store.client("192.0.2.10")
     with pytest.raises(BudgetExceeded):
         store.client("192.0.2.10")
-    store.client("192.0.2.11")
+    store.client("198.51.100.11")
     with store.connect() as db:
         assert "192.0.2." not in repr(db.execute("SELECT * FROM counters").fetchall())
 
