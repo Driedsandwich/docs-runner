@@ -119,9 +119,11 @@ class JobManager:
             network_key = self.budgets.client_key(address)
             if len(active) >= 2:
                 raise Busy("Two jobs are already running")
-            if any(job.network_key == network_key for job in active):
+            # A finished job may still be cleaning up; it holds a slot but not its network's turn.
+            running = [job for job in active if job.state not in TERMINAL]
+            if any(job.network_key == network_key for job in running):
                 raise Busy("Two jobs are already running")
-            if not is_demo and any(not self.is_demo_url(job.url) for job in active):
+            if not is_demo and any(not self.is_demo_url(job.url) for job in running):
                 raise Busy("Two jobs are already running")
             if not is_demo and self.budgets.llm_count() >= (self.settings.docsrunner_daily_llm_limit * 4) // 5:
                 raise BudgetExceeded("Daily inference budget reserved for demos")

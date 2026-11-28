@@ -113,3 +113,30 @@ async def test_same_network_concurrency_is_one(settings):
     with pytest.raises(Busy):
         await jobs.submit("https://demo.example.org/demo-docs/hostile", "203.0.113.222")
     await finish(jobs)
+
+
+class SlowCleanupRunner(FakeRunner):
+    def __init__(self):
+        super().__init__()
+        self.release = asyncio.Event()
+
+    async def cleanup(self):
+        await self.release.wait()
+        return await super().cleanup()
+
+
+@pytest.mark.asyncio
+async def test_same_network_can_start_the_next_sample_while_the_last_one_cleans_up(settings):
+    jobs, _ = manager(settings)
+    slow = SlowCleanupRunner()
+    jobs.runner_factory = lambda _: slow
+    first = await jobs.submit("https://demo.example.org/demo-docs/hostile", "203.0.113.1")
+    for _ in range(200):
+        if first.state == "completed":
+            break
+        await asyncio.sleep(0.01)
+    assert first.state == "completed" and first.id in jobs.tasks
+    jobs.runner_factory = lambda _: FakeRunner()
+    await jobs.submit("https://demo.example.org/demo-docs/good", "203.0.113.1")
+    slow.release.set()
+    await finish(jobs)
