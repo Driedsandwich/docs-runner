@@ -43,6 +43,7 @@ async def test_one_repair_preserves_original_failure_and_expectations(settings):
     assert len(job.steps[0].attempts) == 2
     assert job.steps[0].step.expectations == step.expectations
     assert job.steps[0].repair_guard_passed is True
+    assert job.public()["steps"][0]["repair_guard_passed"] is True
 
 
 async def test_failed_repair_does_not_loop(settings):
