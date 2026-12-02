@@ -57,6 +57,18 @@ host-administrator-equivalent boundary.
    sudo systemctl enable --now docsrunner-reap.timer
    ```
 
+   On a host whose outbound traffic is billed, also install the traffic cap. It
+   limits the send rate (default 50 Mbit/s), counts outbound bytes per calendar
+   month across reboots and, at the limit (default 10 GiB), disables the keep-up
+   timer and stops Caddy. It does not reopen by itself; the script header says how.
+
+   ```sh
+   sudo install -m 755 deploy/docsrunner-egress.sh /usr/local/bin/docsrunner-egress.sh
+   sudo cp deploy/docsrunner-egress.service deploy/docsrunner-egress.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now docsrunner-egress.timer
+   ```
+
 ## gVisor
 
 Follow the current [gVisor installation instructions](https://gvisor.dev/docs/user_guide/install/)
@@ -182,6 +194,11 @@ the `budgets` volume. A restart loses reports but does not reset budgets. The
 timer removes managed resources older than ten minutes after crashes. Clients
 see no raw IP logs; Caddy is the only trusted forwarded-IP source. The private
 control subnet must not overlap the VM's existing networks.
+
+Progress streams (SSE) are limited per job, per network and overall, and
+openings are rate-limited per network; a refused stream gets 429 and the UI falls
+back to reading the report every 5 seconds. Each job's proxy also limits reply
+size, request body size and transfer rate (`proxy/config.py`).
 
 The public demo shares capacity across clients. Requests from many networks can
 still use up the shared job and inference capacity; the limits bound cost, not
