@@ -1,0 +1,8 @@
+[Unit]
+Description=Cap the Docs Runner demo's outbound traffic
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/docsrunner-egress.sh

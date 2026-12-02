@@ -290,6 +290,9 @@ async function refresh(id, token) {
   catch (error) { if (token === generation) notice(error.message, true); }
   finally { refreshing = false; }
 }
+function poll(id, token) {
+  setTimeout(async () => { if (token !== generation || !busy) return; await refresh(id, token); poll(id, token); }, 5000);
+}
 function connect(id, token) {
   stream?.close(); stream = new EventSource(`/api/jobs/${encodeURIComponent(id)}/events`);
   stream.addEventListener("progress", e => {
@@ -300,7 +303,12 @@ function connect(id, token) {
       else refresh(id, token);
     } catch { notice("An update could not be read. Reconnect to retrieve the current audit.", true); }
   });
-  stream.onerror = () => { if (token === generation && busy) notice("Connection interrupted; reconnecting. The job may still be running.", true); };
+  stream.onerror = () => {
+    if (token !== generation || !busy) return;
+    // A refused stream (for example, too many open streams) is not retried by the browser.
+    if (stream.readyState === EventSource.CLOSED) { notice("Live updates are unavailable; checking the audit every 5 seconds.", true); poll(id, token); }
+    else notice("Connection interrupted; reconnecting. The job may still be running.", true);
+  };
   stream.onopen = () => { if (token === generation) { notice(""); refresh(id, token); } };
 }
 async function stop() {

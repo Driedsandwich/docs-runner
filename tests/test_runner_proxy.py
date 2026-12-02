@@ -50,6 +50,18 @@ def test_proxy_bumps_tls_and_checks_inner_requests():
     ]
 
 
+def test_proxy_bounds_what_one_job_can_transfer():
+    from proxy import config
+    lines = render().splitlines()
+    assert f"reply_body_max_size {config.REPLY_MAX_KB} KB" in lines
+    assert f"request_body_max_size {config.REQUEST_MAX_KB} KB" in lines
+    assert config.REPLY_MAX_KB <= 200 * 1024 and config.REQUEST_MAX_KB <= 1024
+    pools = [line for line in lines if line.startswith("delay_")]
+    rate = config.RATE_BYTES_PER_SECOND
+    assert pools == ["delay_pools 1", "delay_class 1 1", f"delay_parameters 1 {rate}/{rate}", "delay_access 1 allow all"]
+    assert 0 < rate <= 4_000_000
+
+
 @pytest.mark.parametrize("address", [
     "93.184.216.34\nhttp_access allow all",
     "*.example.org", "127.0.0.1 93.184.216.34", "localhost", "93.184.216.34:443",

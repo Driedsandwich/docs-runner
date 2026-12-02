@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import dataclasses
 import json
 import logging
@@ -108,6 +109,38 @@ class JobManager:
         self.tasks: dict[str, asyncio.Task] = {}
         self.lock = asyncio.Lock()
         self.fixture_sequence = 1042
+        # Open event streams and recent stream openings, so one caller cannot multiply a job's replay.
+        self.streams: dict[str, dict] = {}
+        self.stream_opens: dict[str, collections.deque] = {}
+
+    def open_stream(self, job: "Job", address: str) -> str:
+        """Reserve an event stream for a caller's network, or raise Busy."""
+        now = time.monotonic()
+        stale = self.settings.docsrunner_job_seconds + 60  # every stream ends with its job
+        for token in [t for t, s in self.streams.items() if now - s["opened_at"] > stale]:
+            del self.streams[token]
+        key = self.budgets.client_key(address)
+        opens = self.stream_opens.setdefault(key, collections.deque())
+        while opens and now - opens[0] > 60:
+            opens.popleft()
+        if len(opens) >= self.settings.docsrunner_stream_opens_per_minute:
+            raise Busy("Too many event streams opened")
+        if len(self.streams) >= self.settings.docsrunner_streams_total:
+            raise Busy("Too many event streams open")
+        if sum(s["job"] == job.id for s in self.streams.values()) >= self.settings.docsrunner_streams_per_job:
+            raise Busy("Too many event streams open for this job")
+        if sum(s["key"] == key for s in self.streams.values()) >= self.settings.docsrunner_streams_per_network:
+            raise Busy("Too many event streams open from this network")
+        for old in [k for k, q in self.stream_opens.items() if not q or now - q[-1] > 60]:
+            del self.stream_opens[old]
+        opens = self.stream_opens.setdefault(key, opens)
+        opens.append(now)
+        token = uuid.uuid4().hex
+        self.streams[token] = {"job": job.id, "key": key, "opened_at": now}
+        return token
+
+    def close_stream(self, token: str):
+        self.streams.pop(token, None)
 
     async def submit(self, url: str, address: str, fixture: str | None = None) -> Job:
         if fixture and not self.settings.docsrunner_ui_fixtures:

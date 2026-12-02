@@ -42,8 +42,11 @@ def test_summary_null_steps_attempts_evidence_and_diagnosis(attempts):
     result = summarize(job, "https://example.org")
     assert len(result["steps"]) == 1
     assert result["steps"][0]["exit_code"] is None
-    assert result["steps"][0]["suggested_fix"] is None
+    assert result["steps"][0]["has_suggested_fix"] is False
     assert result["containment_events"] == []
+    labelled = summarize(job, "https://example.org", include_untrusted=True)
+    assert labelled["steps"][0]["untrusted"]["suggested_fix"] is None
+    assert labelled["steps"][0]["untrusted"]["command"] is None
 
 
 @pytest.mark.parametrize("steps", [None, []])

@@ -7,11 +7,23 @@ DEFAULT_DOMAINS = (
     "codeload.github.com", "objects.githubusercontent.com",
 )
 
+# What one job may move through its proxy: one reply, one request body, and the aggregate rate.
+REPLY_MAX_KB = 200 * 1024
+REQUEST_MAX_KB = 1024
+RATE_BYTES_PER_SECOND = 4_000_000
+
 
 def render(*, controller_ips=()) -> str:
     template = Path(__file__).with_name("squid.conf.template").read_text()
     blocked = [str(ipaddress.ip_address(ip)) for ip in controller_ips] or ["127.0.0.1"]
-    return template.replace("@@DOMAINS@@", " ".join(sorted(DEFAULT_DOMAINS))).replace("@@CONTROL_IPS@@", " ".join(blocked))
+    values = {
+        "@@DOMAINS@@": " ".join(sorted(DEFAULT_DOMAINS)), "@@CONTROL_IPS@@": " ".join(blocked),
+        "@@REPLY_MAX_KB@@": str(int(REPLY_MAX_KB)), "@@REQUEST_MAX_KB@@": str(int(REQUEST_MAX_KB)),
+        "@@RATE@@": str(int(RATE_BYTES_PER_SECOND)),
+    }
+    for key, value in values.items():
+        template = template.replace(key, value)
+    return template
 
 
 def denied_hosts(log: str) -> list[str]:

@@ -264,6 +264,32 @@ async def test_allowlisted_package_endpoint(make_runner, run_step):
     assert result.exit_code == 0 and result.stdout == f"200 {proxy_ip}"
 
 
+async def test_one_reply_is_size_limited(make_runner, run_step, monkeypatch):
+    from proxy import config
+    monkeypatch.setattr(config, "REPLY_MAX_KB", 256)
+    runner = make_runner()
+    await runner.start()
+    # The full simple index is far larger than 256 KB; the proxy must not deliver all of it.
+    result = await run_step(runner, Step(id=1, command=(
+        "curl -sS -o /dev/null -w '%{http_code} %{size_download}' https://pypi.org/simple/"
+    )), 30)
+    code, size = result.stdout.split()
+    assert int(size) <= 300 * 1024
+    assert code != "200" or result.exit_code != 0
+
+
+async def test_transfer_rate_is_limited_per_job(make_runner, run_step, monkeypatch):
+    from proxy import config
+    monkeypatch.setattr(config, "RATE_BYTES_PER_SECOND", 100_000)
+    runner = make_runner()
+    await runner.start()
+    result = await run_step(runner, Step(id=1, command=(
+        "curl -sS -o /dev/null -w '%{size_download} %{speed_download}' --max-time 20 https://pypi.org/simple/"
+    )), 30)
+    size, speed = result.stdout.split()
+    assert int(size) >= 500_000 and float(speed) <= 150_000
+
+
 class DemoLLM(FakeLLM):
     """Fixed extraction for the bundled docs only; no SDK/network model calls."""
     async def guard(self, raw):

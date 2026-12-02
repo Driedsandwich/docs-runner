@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     docsrunner_daily_llm_limit: int = Field(1000, ge=1)
     docsrunner_rate_per_hour: int = Field(10, ge=1)
     docsrunner_global_jobs_per_hour: int = Field(30, ge=1)
+    docsrunner_streams_per_job: int = Field(3, ge=1)
+    docsrunner_streams_per_network: int = Field(4, ge=1)
+    docsrunner_streams_total: int = Field(40, ge=1)
+    docsrunner_stream_opens_per_minute: int = Field(30, ge=1)
     docsrunner_db: str = "data/budgets.sqlite3"
     docsrunner_sandbox_image: str = "docsrunner-sandbox:local"
     docsrunner_proxy_image: str = "docsrunner-proxy:local"

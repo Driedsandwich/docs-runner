@@ -77,5 +77,13 @@ read_timeout 30 seconds
 client_lifetime 5 minutes
 shutdown_lifetime 0 seconds
 cache_mem 8 MB
+
+# Bound what one job can transfer: each reply, each request body, and the aggregate rate.
+reply_body_max_size @@REPLY_MAX_KB@@ KB
+request_body_max_size @@REQUEST_MAX_KB@@ KB
+delay_pools 1
+delay_class 1 1
+delay_parameters 1 @@RATE@@/@@RATE@@
+delay_access 1 allow all
 maximum_object_size 0 KB
 

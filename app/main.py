@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
 
 from app.budgets import BudgetExceeded
 from app.config import Settings
@@ -91,8 +92,22 @@ def create_app(settings: Settings | None = None, manager: JobManager | None = No
             after = max(0, int(request.headers.get("last-event-id", "0")))
         except ValueError:
             raise HTTPException(400, "Invalid Last-Event-ID") from None
-        return StreamingResponse(request.app.state.manager.events(job, after), media_type="text/event-stream",
-                                 headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"})
+        manager = request.app.state.manager
+        try:
+            token = manager.open_stream(job, request.client.host if request.client else "unknown")
+        except Busy as exc:
+            raise HTTPException(429, str(exc), headers={"Retry-After": "60"}) from None
+
+        async def stream():
+            try:
+                async for chunk in manager.events(job, after):
+                    yield chunk
+            finally:
+                manager.close_stream(token)
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+                                 background=BackgroundTask(manager.close_stream, token))
 
     @app.get("/api/config")
     async def ui_config():
