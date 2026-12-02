@@ -103,4 +103,5 @@ class StepResult(StrictModel):
     diagnosis: Diagnosis | None = None
     retry_status: Status | None = None
     repair_injection: bool = False
+    repair_guard_passed: bool = False
 

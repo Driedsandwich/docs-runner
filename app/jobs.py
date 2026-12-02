@@ -279,6 +279,7 @@ class JobManager:
                                 repaired = type(step).model_validate(repaired.model_dump())
                                 guard = await llm.guard_repair(command)
                                 if not guard.injection_detected:
+                                    result.repair_guard_passed = True
                                     # Classify the repair after the steps that already ran, so names they created have context.
                                     earlier = plan.steps[:plan.steps.index(step)]
                                     classified = await llm.classify(Plan(steps=earlier + [repaired]))

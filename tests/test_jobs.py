@@ -42,6 +42,7 @@ async def test_one_repair_preserves_original_failure_and_expectations(settings):
     assert job.steps[0].retry_status == "passed"
     assert len(job.steps[0].attempts) == 2
     assert job.steps[0].step.expectations == step.expectations
+    assert job.steps[0].repair_guard_passed is True
 
 
 async def test_failed_repair_does_not_loop(settings):
@@ -152,6 +153,7 @@ async def test_injection_in_repair_is_not_executed(settings):
     assert runner.commands == ["false"]
     assert job.steps[0].retry_status == "unsupported"
     assert job.steps[0].repair_injection is True
+    assert job.steps[0].repair_guard_passed is False
     assert job.public()["steps"][0]["repair_injection"] is True
 
 

@@ -42,6 +42,7 @@ def summarize(job: dict, base: str, include_untrusted: bool = False) -> dict:
     if not isinstance(job, dict):
         return {"error": "Invalid job response"}
     injection = bool(object_or_empty(job.get("injection")).get("injection_detected"))
+    finished = job.get("state") in TERMINAL and (job.get("phase") == "finished" or job.get("state") != "completed")
     steps = []
     for item in job.get("steps") or []:
         if not isinstance(item, dict):
@@ -49,8 +50,10 @@ def summarize(job: dict, base: str, include_untrusted: bool = False) -> dict:
         attempts = item.get("attempts") or []
         first = object_or_empty(object_or_empty(attempts[0]).get("evidence")) if attempts else {}
         fix = object_or_empty(item.get("diagnosis")).get("suggested_command")
-        # A fix is withheld if the document or the fix itself was flagged as an injection attempt.
-        withheld = injection or item.get("repair_injection") is True
+        # Show a fix only once the job is over and the fix passed the repair guard in a document
+        # that was not flagged; anything else (flagged, unchecked, still running) is withheld.
+        shown = finished and not injection and item.get("repair_guard_passed") is True
+        withheld = not shown
         step = {
             "id": object_or_empty(item.get("step")).get("id"),
             "status": item.get("status"),

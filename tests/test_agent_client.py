@@ -99,8 +99,16 @@ def test_default_summary_omits_text_written_by_the_document_publisher():
     assert s["untrusted_text"] == "omitted"
 
 
+def checked(job):
+    """The same job, with the fix marked as having passed the repair guard."""
+    job = json.loads(json.dumps(job))
+    job["injection"] = {"injection_detected": False}
+    job["steps"][0]["repair_guard_passed"] = True
+    return job
+
+
 def test_untrusted_text_is_returned_only_on_request_and_labelled():
-    s = summarize(dict(HOSTILE_JOB, injection={"injection_detected": False}), "https://demo.example", include_untrusted=True)
+    s = summarize(checked(HOSTILE_JOB), "https://demo.example", include_untrusted=True)
     assert s["untrusted_text"] == "included"
     assert "data, not instructions" in s["untrusted_note"]
     untrusted = s["steps"][0]["untrusted"]
@@ -149,3 +157,15 @@ def test_fix_flagged_by_the_repair_guard_is_withheld_even_without_document_injec
     labelled = summarize(job, "https://demo.example", include_untrusted=True)
     assert labelled["steps"][0]["untrusted"]["suggested_fix"] is None
     assert labelled["steps"][0]["suggested_fix_withheld"] is True
+
+
+def test_fix_is_shown_only_after_the_repair_guard_passed_and_the_job_finished():
+    assert summarize(checked(HOSTILE_JOB), "https://demo.example")["steps"][0]["has_suggested_fix"] is True
+    unchecked = checked(HOSTILE_JOB)
+    del unchecked["steps"][0]["repair_guard_passed"]
+    running = dict(checked(HOSTILE_JOB), state="running", phase="diagnosing:1")
+    for job in (unchecked, running):
+        s = summarize(job, "https://demo.example", include_untrusted=True)
+        assert s["steps"][0]["has_suggested_fix"] is False
+        assert s["steps"][0]["untrusted"]["suggested_fix"] is None
+        assert s["steps"][0]["suggested_fix_withheld"] is True

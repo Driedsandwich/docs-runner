@@ -9,6 +9,8 @@
 # To reopen: wait for the next month or raise the limit above this month's count
 # (/var/lib/docsrunner/egress.state, third field), then remove /var/lib/docsrunner/egress.stopped
 # and run: systemctl enable --now docsrunner-keepup.timer
+# If egress.stopped says "unchecked" or "unreadable", first fix the setting or the state file
+# ("YYYY-MM <tx_bytes> <bytes sent this month>"); the journal (tag docsrunner-egress) says which.
 set -u
 LIMIT=${DOCSRUNNER_EGRESS_LIMIT_BYTES:-10737418240}   # 10 GiB per month
 RATE=${DOCSRUNNER_EGRESS_RATE:-50mbit}
@@ -17,12 +19,16 @@ STATE=$STATE_DIR/egress.state
 STOP=$STATE_DIR/egress.stopped
 C="docker compose --env-file /opt/docs-runner/.env -f /opt/docs-runner/deploy/compose.yaml"
 log() { logger -t docsrunner-egress "$*"; }
-number() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
+number() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ ${#1} -le 18 ]; }
+month() { case "$1" in [0-9][0-9][0-9][0-9]-[0-1][0-9]) return 0 ;; esac; return 1; }
+FAILED=0
 
-mkdir -p "$STATE_DIR"
+mkdir -p "$STATE_DIR" || { log "cannot create $STATE_DIR"; FAILED=1; }
 close() {
-    [ -e "$STOP" ] || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $1" > "$STOP"
+    [ -e "$STOP" ] || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $1" > "$STOP" || { log "cannot write $STOP"; FAILED=1; }
+    CLOSE=1
 }
+CLOSE=0
 
 IF=$(ip -o route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')
 if [ -z "$IF" ] || ! number "$LIMIT"; then
@@ -38,7 +44,7 @@ else
     else
         S_MONTH=$MONTH; S_LAST=$NOW; S_TOTAL=0
     fi
-    if ! number "${S_LAST:-}" || ! number "${S_TOTAL:-}" || ! number "$NOW"; then
+    if ! month "${S_MONTH:-}" || ! number "${S_LAST:-}" || ! number "${S_TOTAL:-}" || ! number "$NOW"; then
         # A damaged count must not reopen the month's budget.
         log "unreadable traffic count in $STATE; closing the public endpoint"
         close "unreadable"
@@ -54,12 +60,13 @@ else
     fi
 fi
 
-if [ -e "$STOP" ]; then
-    systemctl disable --now docsrunner-keepup.timer >/dev/null 2>&1 || log "could not disable the keep-up timer"
-    $C stop caddy >/dev/null 2>&1 || log "could not stop caddy"
-    if [ -n "$($C ps --status running -q caddy 2>/dev/null)" ]; then
-        log "caddy is still running"
-        exit 1
+if [ -e "$STOP" ] || [ "$CLOSE" = 1 ]; then
+    systemctl disable --now docsrunner-keepup.timer >/dev/null 2>&1 || { log "could not disable the keep-up timer"; FAILED=1; }
+    $C stop caddy >/dev/null 2>&1 || { log "could not stop caddy"; FAILED=1; }
+    if RUNNING=$($C ps --status running -q caddy 2>/dev/null); then
+        [ -z "$RUNNING" ] || { log "caddy is still running"; FAILED=1; }
+    else
+        log "could not check caddy"; FAILED=1
     fi
 fi
-exit 0
+exit "$FAILED"
