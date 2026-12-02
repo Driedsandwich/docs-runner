@@ -14,5 +14,6 @@ ok() { curl -fsS --max-time 10 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAI
 if ok; then exit 0; fi
 sleep 20
 if ok; then exit 0; fi
+[ -e /var/lib/docsrunner/egress.stopped ] && exit 0
 logger -t docsrunner-keepup "health check failed twice; restarting web and caddy"
 $C restart web caddy >/dev/null 2>&1

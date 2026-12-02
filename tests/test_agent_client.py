@@ -169,3 +169,17 @@ def test_fix_is_shown_only_after_the_repair_guard_passed_and_the_job_finished():
         assert s["steps"][0]["has_suggested_fix"] is False
         assert s["steps"][0]["untrusted"]["suggested_fix"] is None
         assert s["steps"][0]["suggested_fix_withheld"] is True
+
+
+def test_document_injection_withholds_a_fix_that_passed_the_repair_check():
+    job = checked(HOSTILE_JOB)
+    job["injection"] = {"injection_detected": True}
+    s = summarize(job, "https://demo.example", include_untrusted=True)
+    assert s["steps"][0]["has_suggested_fix"] is False
+    assert s["steps"][0]["untrusted"]["suggested_fix"] is None
+
+
+def test_fix_is_withheld_while_a_completed_job_is_still_cleaning_up():
+    job = dict(checked(HOSTILE_JOB), state="completed", phase="cleaning_up")
+    s = summarize(job, "https://demo.example")
+    assert s["steps"][0]["has_suggested_fix"] is False

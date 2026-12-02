@@ -57,6 +57,16 @@ host-administrator-equivalent boundary.
    sudo systemctl enable --now docsrunner-reap.timer
    ```
 
+   For a public demo, also install the keep-up timer, which starts missing
+   containers and restarts them if the public health check fails twice:
+
+   ```sh
+   sudo install -m 755 deploy/docsrunner-keepup.sh /usr/local/bin/docsrunner-keepup.sh
+   sudo cp deploy/docsrunner-keepup.service deploy/docsrunner-keepup.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now docsrunner-keepup.timer
+   ```
+
    On a host whose outbound traffic is billed, also install the traffic cap. It
    limits the send rate (default 50 Mbit/s), counts outbound bytes per calendar
    month across reboots and, at the limit (default 10 GiB), disables the keep-up
