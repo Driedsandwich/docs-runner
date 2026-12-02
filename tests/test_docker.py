@@ -259,7 +259,8 @@ async def test_allowlisted_package_endpoint(make_runner, run_step):
     result = await run_step(runner, Step(id=2, command=(
         "/usr/bin/curl.real --proxy http://egress:3128 --noproxy '' "
         "--connect-timeout 5 --max-time 12 -fsS -o /dev/null "
-        "-w '%{http_code} %{remote_ip}' https://pypi.org/simple/"
+        # A project page, not the whole index: the per-job download rate makes the full index take longer than this.
+        "-w '%{http_code} %{remote_ip}' https://pypi.org/simple/pip/"
     )), 15)
     assert result.exit_code == 0 and result.stdout == f"200 {proxy_ip}"
 
