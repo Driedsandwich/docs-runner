@@ -42,7 +42,7 @@ def summarize(job: dict, base: str, include_untrusted: bool = False) -> dict:
     if not isinstance(job, dict):
         return {"error": "Invalid job response"}
     injection = bool(object_or_empty(job.get("injection")).get("injection_detected"))
-    finished = job.get("state") in TERMINAL and (job.get("phase") == "finished" or job.get("state") != "completed")
+    finished = job.get("state") in TERMINAL and job.get("phase") == "finished"
     steps = []
     for item in job.get("steps") or []:
         if not isinstance(item, dict):

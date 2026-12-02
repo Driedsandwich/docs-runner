@@ -183,3 +183,8 @@ def test_fix_is_withheld_while_a_completed_job_is_still_cleaning_up():
     job = dict(checked(HOSTILE_JOB), state="completed", phase="cleaning_up")
     s = summarize(job, "https://demo.example")
     assert s["steps"][0]["has_suggested_fix"] is False
+
+
+def test_fix_is_withheld_while_a_failed_job_is_still_cleaning_up():
+    job = dict(checked(HOSTILE_JOB), state="failed", phase="cleaning_up")
+    assert summarize(job, "https://demo.example")["steps"][0]["has_suggested_fix"] is False

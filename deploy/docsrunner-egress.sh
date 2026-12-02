@@ -55,6 +55,7 @@ else
     if [ -r "$STATE" ]; then
         read -r S_MONTH S_LAST S_TOTAL < "$STATE" || true
     else
+        log "no traffic count in $STATE; counting this month from now"
         S_MONTH=$MONTH; S_LAST=$NOW; S_TOTAL=0
     fi
     if ! month "${S_MONTH:-}" || ! number "${S_LAST:-}" || ! number "${S_TOTAL:-}"; then

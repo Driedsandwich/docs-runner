@@ -12,7 +12,7 @@ host-administrator-equivalent boundary.
    Confirm `docker version` and `docker info` (server >=28, cgroup v2).
    Keep Docker's bridge isolation/firewall rules enabled. The runner rejects
    older engines rather than weakening network isolation.
-2. Clone the repository to `/opt/docsrunner`. Create `.env` with the following settings,
+2. Clone the repository to `/opt/docs-runner`. Create `.env` with the following settings,
    `chmod 600 .env`, and fill it on the VM only:
    - `VULTR_INFERENCE_BASE_URL=https://api.vultrinference.com/v1`
    - `VULTR_INFERENCE_KEY`: your inference key
@@ -36,7 +36,7 @@ host-administrator-equivalent boundary.
 4. Build once and start:
 
    ```sh
-   cd /opt/docsrunner
+   cd /opt/docs-runner
    docker network create docsrunner-egress
    docker compose --env-file .env -f deploy/compose.yaml --profile images build web proxy sandbox
    docker compose --env-file .env -f deploy/compose.yaml up -d web caddy

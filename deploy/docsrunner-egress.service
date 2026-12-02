@@ -5,5 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# A hung Docker or systemd call must not stall the checks silently; systemd logs the timeout.
+TimeoutStartSec=50
 EnvironmentFile=-/etc/default/docsrunner-egress
 ExecStart=/usr/local/bin/docsrunner-egress.sh
