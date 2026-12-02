@@ -138,3 +138,14 @@ def test_cli_passes_the_untrusted_flag(monkeypatch, capsys):
     monkeypatch.setattr(agent_client, "audit", fake)
     assert agent_client.main(["https://example.org/q", "--base", "https://demo.example", "--include-untrusted"]) == 0
     assert seen == {"include_untrusted": True}
+
+
+def test_fix_flagged_by_the_repair_guard_is_withheld_even_without_document_injection():
+    job = json.loads(json.dumps(HOSTILE_JOB))
+    job["injection"] = {"injection_detected": False}
+    job["steps"][0]["repair_injection"] = True
+    s = summarize(job, "https://demo.example")
+    assert s["steps"][0]["has_suggested_fix"] is False
+    labelled = summarize(job, "https://demo.example", include_untrusted=True)
+    assert labelled["steps"][0]["untrusted"]["suggested_fix"] is None
+    assert labelled["steps"][0]["suggested_fix_withheld"] is True

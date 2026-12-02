@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     docsrunner_streams_per_network: int = Field(4, ge=1)
     docsrunner_streams_total: int = Field(40, ge=1)
     docsrunner_stream_opens_per_minute: int = Field(30, ge=1)
+    docsrunner_stream_opens_total_per_minute: int = Field(300, ge=1)
     docsrunner_db: str = "data/budgets.sqlite3"
     docsrunner_sandbox_image: str = "docsrunner-sandbox:local"
     docsrunner_proxy_image: str = "docsrunner-proxy:local"

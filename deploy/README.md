@@ -61,6 +61,8 @@ host-administrator-equivalent boundary.
    limits the send rate (default 50 Mbit/s), counts outbound bytes per calendar
    month across reboots and, at the limit (default 10 GiB), disables the keep-up
    timer and stops Caddy. It does not reopen by itself; the script header says how.
+   Set other values in `/etc/default/docsrunner-egress`, for example
+   `DOCSRUNNER_EGRESS_LIMIT_BYTES=21474836480`.
 
    ```sh
    sudo install -m 755 deploy/docsrunner-egress.sh /usr/local/bin/docsrunner-egress.sh
@@ -196,9 +198,9 @@ see no raw IP logs; Caddy is the only trusted forwarded-IP source. The private
 control subnet must not overlap the VM's existing networks.
 
 Progress streams (SSE) are limited per job, per network and overall, and
-openings are rate-limited per network; a refused stream gets 429 and the UI falls
+openings are rate-limited per network and overall; a refused stream gets 429 and the UI falls
 back to reading the report every 5 seconds. Each job's proxy also limits reply
-size, request body size and transfer rate (`proxy/config.py`).
+size, request body size and download rate (`proxy/config.py`).
 
 The public demo shares capacity across clients. Requests from many networks can
 still use up the shared job and inference capacity; the limits bound cost, not

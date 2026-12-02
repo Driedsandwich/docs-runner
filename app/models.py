@@ -102,4 +102,5 @@ class StepResult(StrictModel):
     attempts: list[Attempt] = Field(default_factory=list)
     diagnosis: Diagnosis | None = None
     retry_status: Status | None = None
+    repair_injection: bool = False
 

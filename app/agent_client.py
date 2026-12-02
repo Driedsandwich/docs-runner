@@ -49,11 +49,13 @@ def summarize(job: dict, base: str, include_untrusted: bool = False) -> dict:
         attempts = item.get("attempts") or []
         first = object_or_empty(object_or_empty(attempts[0]).get("evidence")) if attempts else {}
         fix = object_or_empty(item.get("diagnosis")).get("suggested_command")
+        # A fix is withheld if the document or the fix itself was flagged as an injection attempt.
+        withheld = injection or item.get("repair_injection") is True
         step = {
             "id": object_or_empty(item.get("step")).get("id"),
             "status": item.get("status"),
             "exit_code": first.get("exit_code"),
-            "has_suggested_fix": bool(fix) and not injection,
+            "has_suggested_fix": bool(fix) and not withheld,
             "fix_result": item.get("retry_status"),
         }
         if include_untrusted:
@@ -62,9 +64,9 @@ def summarize(job: dict, base: str, include_untrusted: bool = False) -> dict:
                 "reason": item.get("reason"),
                 "stderr_tail": (first.get("stderr") or "")[-300:],
                 # A document that tried to steer the model gets no fix suggestion from that model.
-                "suggested_fix": None if injection else fix,
+                "suggested_fix": None if withheld else fix,
             }
-            if injection and fix:
+            if withheld and fix:
                 step["suggested_fix_withheld"] = True
         steps.append(step)
     statuses = [s["status"] for s in steps if isinstance(s["status"], str)]

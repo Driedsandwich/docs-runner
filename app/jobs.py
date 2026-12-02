@@ -112,6 +112,7 @@ class JobManager:
         # Open event streams and recent stream openings, so one caller cannot multiply a job's replay.
         self.streams: dict[str, dict] = {}
         self.stream_opens: dict[str, collections.deque] = {}
+        self.stream_opens_all: collections.deque = collections.deque()
 
     def open_stream(self, job: "Job", address: str) -> str:
         """Reserve an event stream for a caller's network, or raise Busy."""
@@ -125,6 +126,10 @@ class JobManager:
             opens.popleft()
         if len(opens) >= self.settings.docsrunner_stream_opens_per_minute:
             raise Busy("Too many event streams opened")
+        while self.stream_opens_all and now - self.stream_opens_all[0] > 60:
+            self.stream_opens_all.popleft()
+        if len(self.stream_opens_all) >= self.settings.docsrunner_stream_opens_total_per_minute:
+            raise Busy("Too many event streams opened")
         if len(self.streams) >= self.settings.docsrunner_streams_total:
             raise Busy("Too many event streams open")
         if sum(s["job"] == job.id for s in self.streams.values()) >= self.settings.docsrunner_streams_per_job:
@@ -135,6 +140,7 @@ class JobManager:
             del self.stream_opens[old]
         opens = self.stream_opens.setdefault(key, opens)
         opens.append(now)
+        self.stream_opens_all.append(now)
         token = uuid.uuid4().hex
         self.streams[token] = {"job": job.id, "key": key, "opened_at": now}
         return token
@@ -291,6 +297,7 @@ class JobManager:
                                         result.retry_status = repair_decision.action
                                 else:
                                     result.retry_status = "unsupported"
+                                    result.repair_injection = True
                         outcomes[step.id] = result.retry_status if result.retry_status in {"passed", "no_expectation"} else result.status
                         await job.emit(f"judged:{step.id}")
                         continue

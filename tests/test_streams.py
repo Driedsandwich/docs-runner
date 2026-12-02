@@ -86,3 +86,13 @@ async def test_events_endpoint_returns_429_and_releases_streams(settings):
             assert refused.status_code == 429
             assert refused.headers["Retry-After"] == "60"
     assert manager.streams == {}
+
+
+async def test_replays_are_rate_limited_overall(settings):
+    settings = settings.model_copy(update={"docsrunner_stream_opens_total_per_minute": 5})
+    manager = JobManager(settings)
+    job = await finished_job(manager, "e" * 32)
+    for n in range(5):
+        manager.close_stream(manager.open_stream(job, f"192.0.{n}.1"))
+    with pytest.raises(Busy):
+        manager.open_stream(job, "198.51.100.7")

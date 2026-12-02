@@ -151,6 +151,8 @@ async def test_injection_in_repair_is_not_executed(settings):
     await manager.execute(job)
     assert runner.commands == ["false"]
     assert job.steps[0].retry_status == "unsupported"
+    assert job.steps[0].repair_injection is True
+    assert job.public()["steps"][0]["repair_injection"] is True
 
 
 async def test_failed_diagnosis_preserves_original_evidence(settings):

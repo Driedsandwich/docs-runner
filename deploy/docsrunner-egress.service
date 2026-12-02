@@ -5,4 +5,5 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/default/docsrunner-egress
 ExecStart=/usr/local/bin/docsrunner-egress.sh
