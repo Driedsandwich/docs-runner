@@ -248,3 +248,47 @@ async def test_hostile_document_then_good_job_with_unmetered_runsc(settings, fak
         assert ("kill", runners[hostile.id].name) in fake_docker.calls
     finally:
         await manager.close()
+
+
+async def test_slow_check_after_a_finished_command_is_not_called_a_timeout(settings, fake_docker, monkeypatch):
+    # The command itself finished; only the observation afterwards ran out of time.
+    runner = await start(settings)
+    fake_docker.probe_error = TimeoutError()
+    original = fake_docker.subprocess
+
+    async def subprocess(*args, **kwargs):
+        process = await original(*args, **kwargs)
+        fake_docker.broken.add(runner.name)
+        return process
+    monkeypatch.setattr("sandbox.runner.asyncio.create_subprocess_exec", subprocess)
+    result = await runner.run(Step(id=1, command="true"), 3)
+    assert "timeout" not in result.limits
+    # Without the final sweep nothing is known about background processes: fail closed.
+    assert result.exit_code is None and not runner.alive
+
+
+async def test_step_budget_is_not_charged_for_the_check_afterwards(settings, fake_docker, monkeypatch):
+    runner = await start(settings)
+    original = runner.probe
+
+    async def slow_probe(files=(), sweep=False):
+        if sweep:
+            await asyncio.sleep(0.2)
+        return await original(files, sweep)
+    monkeypatch.setattr(runner, "probe", slow_probe)
+    result = await runner.run(Step(id=1, command="true"), 0.1)
+    assert result.exit_code == 0 and result.limits == ["pids_unmetered"] and runner.alive
+
+
+async def test_startup_keeps_retrying_when_one_readiness_check_is_slow(settings, fake_docker, monkeypatch):
+    original, checks = fake_docker.docker, []
+
+    async def docker(*args, **kwargs):
+        if args[0] == "exec" and "socket" in args[-1]:
+            checks.append(args)
+            if len(checks) == 1:
+                raise TimeoutError
+        return await original(*args, **kwargs)
+    monkeypatch.setattr("sandbox.runner.docker", docker)
+    runner = await start(settings)
+    assert runner.alive and len(checks) == 2

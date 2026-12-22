@@ -188,3 +188,50 @@ def test_fix_is_withheld_while_a_completed_job_is_still_cleaning_up():
 def test_fix_is_withheld_while_a_failed_job_is_still_cleaning_up():
     job = dict(checked(HOSTILE_JOB), state="failed", phase="cleaning_up")
     assert summarize(job, "https://demo.example")["steps"][0]["has_suggested_fix"] is False
+
+
+def polling_client(replies):
+    replies = iter(replies)
+
+    def handler(request):
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "abc", "state": "queued"})
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+BAD_REPLIES = [httpx.Response(502, text="<html>Bad gateway</html>"), httpx.Response(200, text="<html>"), httpx.ConnectError("gone")]
+
+
+async def test_audit_survives_one_bad_poll():
+    for bad in BAD_REPLIES:
+        async with polling_client([bad, httpx.Response(200, json=JOB)]) as client:
+            result = await audit("https://docs.example/q", base="https://demo.example", client=client, poll=0)
+        assert result["state"] == "completed"
+
+
+async def test_audit_reports_repeated_bad_polls_as_an_error():
+    for bad in BAD_REPLIES:
+        async with polling_client([bad] * 50) as client:
+            result = await audit("https://docs.example/q", base="https://demo.example", client=client, poll=0)
+        assert result["error"] and result["job_id"] == "abc" and result["report_url"].endswith("/api/jobs/abc")
+        assert "<html" not in result["error"]
+
+
+async def test_audit_and_fetch_report_return_an_error_when_the_deployment_is_unreachable():
+    from app.agent_client import fetch_report
+
+    def handler(request):
+        raise httpx.ConnectError("gone")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        assert (await audit("https://docs.example/q", base="https://demo.example", client=client))["error"]
+        assert (await fetch_report("abc", base="https://demo.example", client=client))["error"]
+    for kwargs in ({"text": "<html>"}, {"text": "{", "headers": {"content-type": "application/json"}}):
+        for status in (202, 500):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(status, **kwargs))) as client:
+                assert (await audit("https://docs.example/q", base="https://demo.example", client=client))["error"]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, text="<html>"))) as client:
+        assert (await fetch_report("abc", base="https://demo.example", client=client))["error"]

@@ -1,4 +1,5 @@
 import asyncio
+import codecs
 import ipaddress
 import socket
 from dataclasses import dataclass
@@ -16,6 +17,18 @@ DEMO_DIR = Path(__file__).resolve().parent.parent / "demo_docs"
 
 class FetchError(Exception):
     pass
+
+
+def decode_page(data: bytes, declared: str | None) -> str:
+    """Decode with the charset the server declared. An unknown or non-text one falls back to UTF-8."""
+    try:
+        codec = codecs.lookup(declared or "utf-8")
+        # Python also registers transforms and escape codecs (base64, unicode_escape, utf-7) under names a server could send.
+        if codec._is_text_encoding and codec.name not in {"unicode_escape", "raw-unicode-escape", "unicode-escape", "utf-7", "idna", "punycode"}:
+            return data.decode(codec.name, "replace")
+    except (LookupError, UnicodeError, ValueError):
+        pass
+    return data.decode("utf-8", "replace")
 
 
 def validate_url(url: str) -> str:
@@ -94,7 +107,7 @@ class Fetcher:
                     data.extend(chunk)
                     if len(data) > MAX_BYTES:
                         raise FetchError("Page exceeds 256 KiB")
-                return response.status_code, dict(response.headers), bytes(data).decode("utf-8", "replace")
+                return response.status_code, dict(response.headers), decode_page(bytes(data), response.charset_encoding)
 
     async def robots(self, url: str):
         parts = urlsplit(url)

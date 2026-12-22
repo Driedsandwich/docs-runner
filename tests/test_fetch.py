@@ -128,3 +128,26 @@ def test_nested_styled_nodes_inside_a_hidden_parent_do_not_crash(html):
     body = extract_body(html, "text/html")
     assert "pip install x" in body
     assert "hidden" not in body and "deep" not in body
+
+
+@pytest.mark.parametrize("content_type,encoding,expected", [
+    ("text/plain; charset=shift_jis", "shift_jis", "手順"),
+    ('text/html; charset="EUC-JP"', "euc_jp", "手順"),
+    ("text/plain; charset=utf-8", "utf-8", "手順"),
+    ("text/plain", "utf-8", "手順"),
+    ("text/plain; charset=no-such-charset", "utf-8", "手順"),
+    ("text/plain; charset=base64", "utf-8", "手順"),
+    ("text/plain; charset=unicode_escape", "utf-8", "手順"),
+])
+async def test_declared_charset_is_used(monkeypatch, content_type, encoding, expected):
+    import httpx
+    original_client = httpx.AsyncClient
+
+    async def ips(host):
+        return ["93.184.216.34"]
+
+    async def handle(request):
+        return httpx.Response(200, headers={"content-type": content_type}, content="手順".encode(encoding))
+    monkeypatch.setattr("app.fetch.public_ips", ips)
+    monkeypatch.setattr("app.fetch.httpx.AsyncClient", lambda **kwargs: original_client(transport=httpx.MockTransport(handle), **kwargs))
+    assert (await Fetcher("https://demo.example.org").request("https://example.org/doc"))[2] == expected
