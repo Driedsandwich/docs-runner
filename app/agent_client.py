@@ -94,6 +94,18 @@ def summarize(job: dict, base: str, include_untrusted: bool = False) -> dict:
     return summary
 
 
+MAX_POLL_FAILURES = 3
+UNREACHABLE = "Docs Runner deployment is unreachable"
+
+
+def json_object(response: httpx.Response) -> dict:
+    """The JSON object in a reply, or {} for an error page or any other body."""
+    try:
+        return object_or_empty(response.json())
+    except ValueError:
+        return {}
+
+
 async def fetch_report(job_id: str, *, base: str | None = None, client: httpx.AsyncClient | None = None,
                        include_untrusted: bool = False) -> dict:
     """Summarize an earlier audit the same way as `audit()`."""
@@ -101,10 +113,16 @@ async def fetch_report(job_id: str, *, base: str | None = None, client: httpx.As
     own = client is None
     client = client or httpx.AsyncClient(timeout=30, follow_redirects=False)
     try:
-        response = await client.get(f"{base}/api/jobs/{job_id}")
+        try:
+            response = await client.get(f"{base}/api/jobs/{job_id}")
+        except httpx.HTTPError:
+            return {"error": UNREACHABLE, "job_id": job_id}
         if response.status_code != 200:
             return {"error": response.text[:300], "http_status": response.status_code}
-        return summarize(response.json(), base, include_untrusted)
+        job = json_object(response)
+        if not job:
+            return {"error": "Invalid job response", "job_id": job_id}
+        return summarize(job, base, include_untrusted)
     finally:
         if own:
             await client.aclose()
@@ -117,20 +135,33 @@ async def audit(url: str, *, base: str | None = None, client: httpx.AsyncClient 
     own = client is None
     client = client or httpx.AsyncClient(timeout=30, follow_redirects=False)
     try:
-        response = await client.post(f"{base}/api/jobs", json={"url": url})
+        try:
+            response = await client.post(f"{base}/api/jobs", json={"url": url})
+        except httpx.HTTPError:
+            return {"error": UNREACHABLE}
         if response.status_code != 202:
-            detail = object_or_empty(response.json()).get("detail") if "json" in response.headers.get("content-type", "") else response.text[:300]
+            detail = json_object(response).get("detail") if "json" in response.headers.get("content-type", "") else response.text[:300]
             detail = detail or "Request refused"
             return {"error": detail, "http_status": response.status_code,
                     "retry_after_seconds": response.headers.get("retry-after")}
-        job_id = object_or_empty(response.json()).get("id")
+        job_id = json_object(response).get("id")
         if not isinstance(job_id, str) or not job_id:
             return {"error": "Invalid job response"}
         deadline = time.monotonic() + timeout
+        failures = 0
         while True:
-            job = (await client.get(f"{base}/api/jobs/{job_id}")).json()
-            if not isinstance(job, dict):
-                return {"error": "Invalid job response", "job_id": job_id}
+            # The job keeps running on the deployment, so one bad reply is not the end of the audit.
+            status = None
+            try:
+                response = await client.get(f"{base}/api/jobs/{job_id}")
+                status = response.status_code
+                job = json_object(response) if status == 200 else {}
+            except httpx.HTTPError:
+                job = {}
+            failures = 0 if job else failures + 1
+            if failures >= MAX_POLL_FAILURES:
+                return {"error": "Invalid job response" if status == 200 else f"Job status unavailable (HTTP {status})" if status else UNREACHABLE,
+                        "http_status": status, "job_id": job_id, "report_url": f"{base}/api/jobs/{job_id}"}
             if job.get("state") in TERMINAL and job.get("phase") == "finished" or job.get("state") in {"failed", "cancelled", "timed_out"}:
                 return summarize(job, base, include_untrusted)
             if time.monotonic() > deadline:

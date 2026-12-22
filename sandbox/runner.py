@@ -142,13 +142,14 @@ class DockerRunner:
                 await docker("exec", self.name, "/usr/local/bin/python3", "-I", "-S", "-c",
                              "import socket; socket.create_connection(('egress',3128),1).close()", timeout=2)
                 return
-            except SandboxError:
+            except (SandboxError, TimeoutError):
                 await asyncio.sleep(0.1)
         raise SandboxError("Egress proxy did not become ready")
 
     async def probe(self, files=(), sweep=False):
+        # The sweep follows the step and may meet a busy sandbox or a large /work.
         return json.loads(await docker("exec", "-i", self.name, "/usr/local/bin/python3", "-I", "-S", "/opt/probe.py",
-                                       stdin=json.dumps({"files": list(files), "sweep": sweep}).encode(), timeout=3))
+                                       stdin=json.dumps({"files": list(files), "sweep": sweep}).encode(), timeout=10 if sweep else 3))
 
     async def stop(self):
         self.alive = False
@@ -188,12 +189,13 @@ class DockerRunner:
         readers = [asyncio.create_task(drain(process.stdout, out)), asyncio.create_task(drain(process.stderr, err))]
         limits = []
         observation_failed = False
+        finished = False
         after = {"counters": {}, "files": []}
         try:
             async with asyncio.timeout(timeout):
                 await process.wait()
                 await asyncio.gather(*readers)
-                after = await self.probe([e.value for e in step.expectations if e.kind == "file"], sweep=True)
+            finished = True
         except TimeoutError:
             limits.append("timeout")
             if await self.process_limit_reached():
@@ -202,11 +204,6 @@ class DockerRunner:
         except asyncio.CancelledError:
             await self.stop()
             raise
-        except (SandboxError, json.JSONDecodeError):
-            observation_failed = True
-            if await self.process_limit_reached():
-                limits.append("pids")
-            await self.stop()
         finally:
             if process.returncode is None:
                 process.kill()
@@ -215,6 +212,19 @@ class DockerRunner:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*readers, return_exceptions=True)
+        if finished:
+            # Outside the step's time limit: a slow check is not a slow command.
+            try:
+                after = await self.probe([e.value for e in step.expectations if e.kind == "file"], sweep=True)
+            except asyncio.CancelledError:
+                await self.stop()
+                raise
+            except (SandboxError, TimeoutError, json.JSONDecodeError):
+                # Without the sweep, background processes may remain. Fail closed.
+                observation_failed = True
+                if await self.process_limit_reached():
+                    limits.append("pids")
+                await self.stop()
         try:
             state = json.loads(await docker("inspect", "--format", "{{json .State}}", self.name, timeout=3))
             if state.get("OOMKilled"):

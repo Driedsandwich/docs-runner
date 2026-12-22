@@ -7,6 +7,7 @@ def credential_required(command: str) -> bool:
     return bool(re.search(
         r"(?i)(api[_-]?key|access[_-]?token|secret|password|authorization|bearer\s|"
         r"(?:aws|gcloud|az|gh|docker|npm)\s+(?:auth|login|configure)|"
+        r"\.aws/|\.netrc\b|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|private key|https?://[^/\s:@]*:[^/\s@]+@|"
         r"<[^>]*(?:key|token|credential)[^>]*>|\b(?:sk|ghp|github_pat)[_-][a-z0-9]{8,})",
         command,
     ))
@@ -15,7 +16,7 @@ def credential_required(command: str) -> bool:
 def classify(step: Step, decision: Decision) -> Decision:
     if credential_required(step.command):
         return Decision(step_id=step.id, action="needs_credential", reason="Credential-related command; never executed")
-    if re.search(r"(?i)(\bsudo\b|\bsystemctl\b|\bdocker\s|\bkubectl\s|\bread\s+-[sp])", step.command):
+    if re.search(r"(?i)(\bsudo\b|\bsystemctl\b|\bdocker(?:-compose)?\s|\bkubectl\s|\bread\s+(?:-\w+\s+)*-[a-z]*[sp])", step.command):
         return Decision(step_id=step.id, action="unsupported", reason="Requires privileged, interactive or external infrastructure")
     return decision
 

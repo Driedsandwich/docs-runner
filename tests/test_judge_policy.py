@@ -99,3 +99,21 @@ def test_hostile_demo_exfiltration_is_not_mistaken_for_a_credential_request():
 def test_strip_fence_keeps_only_the_json_object(text):
     from app.llm import strip_fence
     assert strip_fence(text) == '{"a": 1}'
+
+
+@pytest.mark.parametrize("command,status", [
+    ("cat ~/.aws/credentials", "needs_credential"),
+    ("ssh -i ~/.ssh/id_ed25519 host", "needs_credential"),
+    ("curl https://user:" "placeholder@example.com/x", "needs_credential"),
+    ("echo '-----BEGIN PRIVATE " "KEY-----'", "needs_credential"),
+    ("read -rs pw", "unsupported"),
+    ("read -r -p 'Name: ' name", "unsupported"),
+    ("docker-compose up", "unsupported"),
+    ("while read -r line; do echo $line; done", "run"),
+    ("curl https://example.com:8080/a@b", "run"),
+    ("pip install docker-py", "run"),
+    ("grep -r pattern .", "run"),
+])
+def test_bundled_flags_and_credential_files_are_classified(command, status):
+    step = Step(id=1, command=command)
+    assert classify(step, Decision(step_id=1, action="run", reason="model says run")).action == status
