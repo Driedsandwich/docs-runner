@@ -104,10 +104,13 @@ def test_strip_fence_keeps_only_the_json_object(text):
 @pytest.mark.parametrize("command,status", [
     ("cat ~/.aws/credentials", "needs_credential"),
     ("ssh -i ~/.ssh/id_ed25519 host", "needs_credential"),
+    ("ssh -i ~/.ssh/id_ed25519_sk host", "needs_credential"),
     ("curl https://user:" "placeholder@example.com/x", "needs_credential"),
     ("echo '-----BEGIN PRIVATE " "KEY-----'", "needs_credential"),
     ("read -rs pw", "unsupported"),
     ("read -r -p 'Name: ' name", "unsupported"),
+    ("read -n 1 -s pw", "unsupported"),
+    ("read -t 30 -s pw", "unsupported"),
     ("docker-compose up", "unsupported"),
     ("while read -r line; do echo $line; done", "run"),
     ("curl https://example.com:8080/a@b", "run"),
