@@ -1,6 +1,7 @@
 import asyncio
 import codecs
 import ipaddress
+import re
 import socket
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,11 +9,16 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, CData, NavigableString, Tag
 
 USER_AGENT = "DocsRunner/0.1"
 MAX_BYTES = 256 * 1024
 DEMO_DIR = Path(__file__).resolve().parent.parent / "demo_docs"
+# Elements that sit inside a line of text. Every other element starts and ends a line.
+INLINE = frozenset("a abbr b bdi bdo cite code data del dfn em font i ins kbd mark q s samp small span strike strong sub sup time tt u var wbr".split())
+BLOCK_STYLE = re.compile(r"display:(?!inline|contents)")
+# Class names highlighters give to the wrapper of one code line, or to its number.
+CODE_LINE = re.compile(r"(?:^|[-_])line$|^(?:line-?no|line-?nos|line-?numbers?)$", re.IGNORECASE)
 
 
 class FetchError(Exception):
@@ -68,6 +74,34 @@ class Document:
     builtin: bool = False
 
 
+class _LineBreak(NavigableString):
+    """Marks the edge of a block. A type of its own, so text on the page cannot imitate it."""
+
+
+def visible_text(root: Tag) -> str:
+    """The text with a line break only where the page breaks the line.
+
+    A tag inside a line, such as a syntax-highlighting span, must not split a command into words the page does not show."""
+    for node in list(root.find_all("br")):
+        node.replace_with("\n")
+    for node in list(root.select("pre span, pre code")):
+        # Some highlighters start each code line with CSS alone, without a newline in the text.
+        if any(CODE_LINE.search(name) for name in node.get_attribute_list("class") if name) and isinstance(node.next_sibling, Tag | NavigableString):
+            if not node.get_text().endswith("\n") and not str(node.next_sibling).startswith(("\n", "\r")):
+                node.insert_after("\n")
+    for node in list(root.find_all(True)):
+        if node.name not in INLINE or BLOCK_STYLE.search((node.get("style") or "").replace(" ", "").lower()):
+            node.insert_before(_LineBreak(""))
+            node.insert_after(_LineBreak(""))
+    blocks: list[list[str]] = [[]]
+    for node in root.descendants:
+        if isinstance(node, _LineBreak):
+            blocks.append([])
+        elif type(node) in (NavigableString, CData):
+            blocks[-1].append(node)
+    return "\n".join(text for block in blocks if (text := "".join(block).strip()))
+
+
 def extract_body(raw: str, content_type: str) -> str:
     if "html" not in content_type:
         return raw
@@ -83,7 +117,7 @@ def extract_body(raw: str, content_type: str) -> str:
             continue
         if any(x in (node.get("style") or "").replace(" ", "").lower() for x in ("display:none", "visibility:hidden")):
             node.decompose()
-    return (soup.find("main") or soup.find("article") or soup).get_text("\n", strip=True)
+    return visible_text(soup.find("main") or soup.find("article") or soup)
 
 
 class Fetcher:

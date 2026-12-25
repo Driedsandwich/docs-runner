@@ -3,6 +3,8 @@ import socket
 import pytest
 
 from app.fetch import FetchError, Fetcher, extract_body, public_ips, validate_url
+from app.models import Plan, Step
+from app.policy import SourceMismatch, verify_plan_source
 
 
 @pytest.mark.parametrize("url", [
@@ -151,3 +153,32 @@ async def test_declared_charset_is_used(monkeypatch, content_type, encoding, exp
     monkeypatch.setattr("app.fetch.public_ips", ips)
     monkeypatch.setattr("app.fetch.httpx.AsyncClient", lambda **kwargs: original_client(transport=httpx.MockTransport(handle), **kwargs))
     assert (await Fetcher("https://demo.example.org").request("https://example.org/doc"))[2] == expected
+
+
+@pytest.mark.parametrize("markup, expected", [
+    ('<pre><code><span class="k">pip</span> install <span>requests</span><span>==</span><span>2.32.0</span></code></pre>', "pip install requests==2.32.0"),
+    ('<p>Run <code>uv</code> first.</p>', "Run uv first."),
+    ('<pre><span class="line">cd app</span>\n<span class="line">npm test</span></pre>', "cd app\nnpm test"),
+    ('<pre><span>cd app<br></span><span>npm test<br></span></pre>', "cd app\nnpm test"),
+    ('<pre><div>cd app</div><div>npm test</div></pre>', "cd app\nnpm test"),
+    ('<pre><span class="line">cd app</span><span class="line">npm test</span></pre>', "cd app\nnpm test"),
+    ('<pre><span class="linenos">1</span>cd app\n<span class="linenos">2</span>npm test</pre>', "1\ncd app\n2\nnpm test"),
+    ('<pre><span class="line">a:</span>\n<span class="line"></span>\n<span class="line">  - <b>b</b></span></pre>', "a:\n\n  - b"),
+    ('<pre><span style="display: block">cd app</span><span style="display:block">npm test</span></pre>', "cd app\nnpm test"),
+    ('<pre>pip<!-- note --> install<wbr> x</pre>', "pip install x"),
+    ('<div><button>Copy</button><code>npm test</code></div>', "Copy\nnpm test"),
+    ('<ul><li>one</li><li>two</li></ul><table><tr><td>a</td><td>b</td></tr></table>', "one\ntwo\na\nb"),
+])
+def test_inline_markup_does_not_break_a_line_and_blocks_do(markup, expected):
+    assert extract_body(f"<main>{markup}</main>", "text/html") == expected
+
+
+def test_highlighting_cannot_change_the_words_of_an_accepted_command():
+    body = extract_body("<main><pre><span>rm -rf ./build</span><span>/cache</span></pre></main>", "text/html")
+
+    def plan(command):
+        return Plan(steps=[Step(id=1, command=command, expectations=[])])
+
+    verify_plan_source(plan("rm -rf ./build/cache"), body)
+    with pytest.raises(SourceMismatch):
+        verify_plan_source(plan("rm -rf ./build /cache"), body)
