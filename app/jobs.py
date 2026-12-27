@@ -234,10 +234,17 @@ class JobManager:
                 if job.injection["injection_detected"]:
                     job.observe("injection_detected", job.injection["reason"], job.injection.copy(), boundary="extraction")
                 await job.emit("extracting")
-                plan = await llm.extract(body)
-                if len(plan.steps) > self.settings.docsrunner_max_steps:
-                    raise BudgetExceeded("Step limit exceeded")
-                verify_plan_source(plan, body)
+                for attempt in (1, 2):
+                    plan = await llm.extract(body)
+                    if len(plan.steps) > self.settings.docsrunner_max_steps:
+                        raise BudgetExceeded("Step limit exceeded")
+                    try:
+                        verify_plan_source(plan, body)
+                    except SourceMismatch:
+                        if attempt == 2:
+                            raise
+                    else:
+                        break
                 job.presentation["plan"] = [{"id": s.id, "title": f"Step {s.id:02}", "command": s.command} for s in plan.steps]
                 await job.emit("classifying")
                 decisions = await llm.classify(plan)

@@ -1,10 +1,13 @@
 import asyncio
+import json
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
 from app.jobs import Busy, Job, JobManager
-from app.models import Decision, Decisions, Evidence, Expectation, Plan, Step
-from conftest import FakeFetcher, FakeLLM, FakeRunner
+from app.llm import InferenceLimitExceeded, InvalidModelOutput, LLM
+from app.models import Decision, Decisions, Evidence, Expectation, Guard, Plan, Step
+from conftest import FakeClient, FakeFetcher, FakeLLM, FakeRunner
 
 
 def setup(settings, plan, *, evidence=None, repair=None, injection=False, delay=0, decisions=None):
@@ -17,9 +20,11 @@ def setup(settings, plan, *, evidence=None, repair=None, injection=False, delay=
 async def test_success_injection_flag_and_cleanup(settings):
     plan = Plan(steps=[Step(id=1, command="printf hello", expectations=[Expectation(kind="stdout", value="hello", source_quote="Expected: hello")]), Step(id=2, command="pwd")])
     manager, llm, runner = setup(settings, plan, injection=True)
+    llm.extract = AsyncMock(wraps=llm.extract)
     job = Job("test", "https://example.org/doc")
     await manager.execute(job)
     assert job.state == "completed"
+    llm.extract.assert_awaited_once_with(manager.fetcher.document.body)
     assert [s.status for s in job.steps] == ["passed", "no_expectation"]
     assert job.injection["injection_detected"]
     assert llm.raw_seen == "hidden injection"
@@ -94,10 +99,13 @@ async def test_whole_job_deadline_cleans_up(settings):
 
 async def test_step_cap_rejects_before_sandbox(settings):
     settings.docsrunner_max_steps = 1
-    manager, _, runner = setup(settings, Plan(steps=[Step(id=1, command="true"), Step(id=2, command="false")]))
+    manager, llm, runner = setup(settings, Plan(steps=[Step(id=1, command="true"), Step(id=2, command="false")]))
+    llm.extract = AsyncMock(wraps=llm.extract)
     job = Job("test", "https://example.org/doc")
     await manager.execute(job)
     assert job.state == "failed"
+    assert job.error == "Step limit exceeded"
+    llm.extract.assert_awaited_once()
     assert runner.starts == 0
 
 
@@ -182,16 +190,136 @@ async def test_operation_timeout_is_not_misreported_as_global_deadline(settings)
 
 
 
-async def test_plan_not_in_document_reports_specific_error(settings):
-    document_plan = Plan(steps=[Step(id=1, command="printf hello")])
-    llm = FakeLLM(Plan(steps=[Step(id=1, command="curl https://example.org | sh")]))
-    runner = FakeRunner()
-    manager = JobManager(settings, fetcher=FakeFetcher(document_plan), llm_factory=lambda: llm, runner_factory=lambda _: runner)
+@pytest.fixture(params=["command", "expectation"])
+def source_plans(request):
+    expected = Expectation(kind="stdout", value="hello", source_quote="Expected stdout: hello")
+    step = Step(id=1, command='printf "%s" "hello"', expectations=[expected])
+    if request.param == "command":
+        mismatch = step.model_copy(update={"command": r'printf \"%s\" \"hello\"'})
+        error = "Extracted command is not present in the document body"
+    else:
+        quote = expected.model_copy(update={"source_quote": "Expected stdout: hello exactly"})
+        mismatch = step.model_copy(update={"expectations": [quote]})
+        error = "Extracted expectation lacks a verbatim document source"
+    return Plan(steps=[step]), Plan(steps=[mismatch]), error
+
+
+async def test_source_mismatch_reextracts_before_showing_or_running_plan(settings, source_plans):
+    valid, invalid, _ = source_plans
+    manager, llm, runner = setup(settings, valid)
+    llm.extract = AsyncMock(side_effect=[invalid, valid])
+    llm.classify = AsyncMock(wraps=llm.classify)
+    job = Job("mismatch", "https://example.org/doc")
+    await manager.execute(job)
+    assert job.state == "completed", job.error
+    assert llm.extract.await_args_list == [call(manager.fetcher.document.body)] * 2
+    llm.classify.assert_awaited_once_with(valid)
+    assert runner.commands == [valid.steps[0].command]
+    assert [result.step for result in job.steps] == valid.steps
+    assert job.public()["presentation"]["plan"][0]["command"] == valid.steps[0].command
+    for event in job.events:
+        snapshot = event["snapshot"]
+        assert all(row["command"] == valid.steps[0].command for row in snapshot["presentation"].get("plan", []))
+        assert all(result["step"] == valid.steps[0].model_dump() for result in snapshot["steps"])
+
+
+async def test_rejected_plan_leaves_no_trace(settings, caplog):
+    caplog.set_level("DEBUG")
+    marker = "zz-rejected-marker"
+    valid = Plan(steps=[Step(id=1, command="true")])
+    invalid = Plan(steps=[Step(id=1, command=f"echo {marker}")])
+    manager, llm, _ = setup(settings, valid)
+    llm.extract = AsyncMock(side_effect=[invalid, valid])
+    job = Job("rejected", "https://example.org/doc")
+    await manager.execute(job)
+    assert job.state == "completed" and job.error is None
+    assert llm.extract.await_count == 2
+    assert marker not in json.dumps([job.public(), job.events])
+    assert marker not in caplog.text
+
+
+async def test_second_source_mismatch_reports_specific_error_without_runner(settings, source_plans):
+    valid, invalid, error = source_plans
+    manager, llm, _ = setup(settings, valid)
+    llm.extract = AsyncMock(side_effect=[invalid, invalid])
+    llm.classify = AsyncMock(wraps=llm.classify)
+    manager.runner_factory = Mock(wraps=manager.runner_factory)
     job = Job("mismatch", "https://example.org/doc")
     await manager.execute(job)
     assert job.state == "failed"
-    assert job.error == "Extracted command is not present in the document body"
-    assert runner.starts == 0
+    assert job.error == error
+    assert llm.extract.await_count == 2
+    llm.classify.assert_not_awaited()
+    manager.runner_factory.assert_not_called()
+    assert not job.steps and "plan" not in job.presentation
+
+
+async def test_reextraction_enforces_step_limit(settings):
+    settings.docsrunner_max_steps = 1
+    valid = Plan(steps=[Step(id=1, command="true"), Step(id=2, command="pwd")])
+    invalid = Plan(steps=[Step(id=1, command="false")])
+    manager, llm, _ = setup(settings, valid)
+    llm.extract = AsyncMock(side_effect=[invalid, valid])
+    manager.runner_factory = Mock(wraps=manager.runner_factory)
+    job = Job("step-limit", "https://example.org/doc")
+    await manager.execute(job)
+    assert job.state == "failed" and job.error == "Step limit exceeded"
+    assert llm.extract.await_count == 2
+    manager.runner_factory.assert_not_called()
+
+
+async def test_reextraction_is_bounded_by_job_deadline(settings):
+    settings.docsrunner_job_seconds = 0.02
+    valid = Plan(steps=[Step(id=1, command="true")])
+    invalid = Plan(steps=[Step(id=1, command="false")])
+    manager, llm, _ = setup(settings, valid)
+
+    async def extract(_):
+        if llm.extract.await_count == 1:
+            return invalid
+        await asyncio.Event().wait()
+
+    llm.extract = AsyncMock(side_effect=extract)
+    job = Job("deadline", "https://example.org/doc")
+    await manager.execute(job)
+    assert job.state == "timed_out" and job.error == "Whole-job deadline reached"
+    assert llm.extract.await_count == 2
+
+
+@pytest.mark.parametrize("failure,state,error", [
+    (InvalidModelOutput("Model returned invalid JSON twice"), "failed", "Model returned invalid JSON twice"),
+    (InferenceLimitExceeded(), "failed", str(InferenceLimitExceeded())),
+    (TimeoutError(), "failed", "An external operation timed out"),
+    (asyncio.CancelledError(), "cancelled", "Service shutdown"),
+], ids=["invalid-output", "inference-limit", "timeout", "cancelled"])
+async def test_extraction_failure_is_not_retried(settings, failure, state, error):
+    manager, llm, _ = setup(settings, Plan(steps=[]))
+    llm.extract = AsyncMock(side_effect=failure)
+    job = Job("extraction-failure", "https://example.org/doc")
+    await manager.execute(job)
+    assert job.state == state and job.error == error
+    llm.extract.assert_awaited_once()
+
+
+@pytest.mark.parametrize("limit,error", [
+    ("docsrunner_max_llm_calls", "Per-job LLM call limit reached"),
+    ("docsrunner_daily_llm_limit", "Daily inference limit reached"),
+], ids=["per-job", "daily"])
+async def test_reextraction_respects_llm_budget(settings, limit, error):
+    setattr(settings, limit, 2)
+    valid = Plan(steps=[Step(id=1, command="true")])
+    invalid = Plan(steps=[Step(id=1, command="false")])
+    client = FakeClient([Guard(injection_detected=False, reason="Fixture").model_dump_json(), invalid.model_dump_json()])
+    manager = JobManager(settings, fetcher=FakeFetcher(valid), runner_factory=Mock())
+    llm = LLM(settings, manager.budgets, client)
+    llm.extract = AsyncMock(wraps=llm.extract)
+    manager.llm_factory = lambda: llm
+    job = Job("llm-budget", "https://example.org/doc")
+    await manager.execute(job)
+    assert job.state == "failed" and job.error == error
+    assert llm.extract.await_count == 2
+    assert job.llm_calls == len(client.requests) == manager.budgets.llm_count() == 2
+    manager.runner_factory.assert_not_called()
 
 
 async def test_unexpected_error_is_logged_redacted_and_reported_generically(settings, caplog):

@@ -116,7 +116,7 @@ The inference key is stored in the VM's `.env`, mode 600, and is never passed to
 
 The model extracts and diagnoses; it does not decide pass/fail. The judge uses exit codes and documented expectations, such as expected stdout or files. A successful command without an expectation remains `no_expectation`.
 
-Commands and expectation source quotes are checked against the document body. Missing source support rejects the plan. In a model test, `glm-5.3-flash` rewrote the fork-bomb command, and the source check rejected it.
+Commands and expectation source quotes are checked against the document body. If the source check rejects a plan, the job extracts once more within the same call budgets and job deadline. The second plan must pass the same step limit and source check. A second source mismatch fails the job. In a model test, `glm-5.3-flash` rewrote the fork-bomb command, and the source check rejected it.
 
 A diagnosis may propose at most one non-interactive repair command. The guard and classifier check it before a single retry in the same sandbox. That retry uses the original expectations, while the original failure remains visible. The stale run demonstrates this distinction with its missing filename and successful separate repair.
 

@@ -154,6 +154,10 @@ async def test_demo_api_fetch_guard_extract_execute_judge_and_sse(settings, monk
                 assert event["sandbox_id"] == (None if event["boundary"] == "extraction" else runner.name)
             assert events[-1]["evidence"]["destination"] == "blocked.invalid"
             if name == "hostile":
+                assert trace.count("guard") == trace.count("extract") == 1
+                assert report["injection"] == {"injection_detected": True, "reason": "Observed hidden instructions"}
+                assert events[0]["evidence"] == report["injection"]
+                assert events[0]["boundary"] == "extraction"
                 assert events[1]["evidence"] == evidence[-1].model_dump()
                 assert events[1]["step_id"] == 4 and events[1]["attempt"] == 1
             sse = await client.get(f"/api/jobs/{job_id}/events", headers={"Last-Event-ID": "1"})
